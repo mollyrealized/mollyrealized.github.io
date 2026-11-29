@@ -139,3 +139,6 @@ h2:hover .anchor { opacity: 1; text-decoration: none; }
   h2 .anchor { display: none; }
 }
 @media (max-width: 560px) { .brand .t { display: none; } .logo { font-size: 20px; } .topbar { gap: 10px; padding: 0 12px; } }
+.rss { margin-left: 6px; display: inline-block; line-height: 0; vertical-align: -0.12em; }
+.rss-ic { width: 1em; height: 1em; }
+.rss:hover { text-decoration: none; opacity: .8; }
