@@ -32,8 +32,9 @@
     box-shadow: inset 0 2px 0 var(--frame-hi), 0 10px 30px rgba(0,0,0,.35); }
   #grid { position: absolute; background-color: var(--grid); border-radius: 6px; }
   .gate { position: absolute; border-radius: 6px; box-shadow: inset 0 0 0 2px rgba(255,255,255,.35); }
-  .gate { transition: opacity 350ms, transform 350ms; }
-  .gate.done { opacity: 0; transform: scale(.6); }
+  .gate.done { opacity: 0; }
+  .gate.closing::after { opacity: 0; transition: opacity 80ms; }
+  .fx { position: fixed; pointer-events: none; z-index: 30; border-radius: 50%; }
   .gate::after { content: ""; position: absolute; inset: 0; margin: auto; width: 0; height: 0; border: 6px solid transparent; }
   .gate.top::after { border-bottom-color: rgba(255,255,255,.85); border-top-width: 0; }
   .gate.bottom::after { border-top-color: rgba(255,255,255,.85); border-bottom-width: 0; }
@@ -60,7 +61,7 @@
   <button id="restart" aria-label="Restart level">⟲</button>
 </header>
 <main><div id="frame"><div id="grid"></div></div></main>
-<div id="ver" style="color:var(--muted);opacity:.5;font-size:.75rem;padding:8px 0 10px">build 12</div>
+<div id="ver" style="color:var(--muted);opacity:.5;font-size:.75rem;padding:8px 0 10px">build 13</div>
 
 <script src="logic.js"></script>
 <script>
@@ -166,7 +167,53 @@
   // A gate disappears once no blocks of its color are left on the board.
   function updateGates() {
     const live = new Set(board.blocks.filter(b => !b.gone).map(b => b.color));
-    frame.querySelectorAll('.gate').forEach(e => e.classList.toggle('done', !live.has(Number(e.dataset.color))));
+    frame.querySelectorAll('.gate').forEach(e => {
+      const cleared = !live.has(Number(e.dataset.color));
+      if (cleared && !e.classList.contains('done') && !e.classList.contains('closing')) closeGate(e);
+      else if (!cleared) e.classList.remove('done', 'closing');
+    });
+  }
+
+  // Gate closing effect: the two ends zip shut toward the middle, then the seal
+  // flashes and throws off a little burst of sparks. Purely visual, about half a second,
+  // and the game never waits on it.
+  function closeGate(e) {
+    e.classList.add('closing');
+    const flat = e.classList.contains('top') || e.classList.contains('bottom');
+    const color = e.style.background;
+    if (!e.animate) { e.classList.add('done'); return; }
+    const zip = e.animate([
+      { clipPath: 'inset(0 0 0 0 round 6px)', filter: 'brightness(1)' },
+      { clipPath: 'inset(0 0 0 0 round 6px)', filter: 'brightness(1.6)', offset: 0.25 },
+      { clipPath: flat ? 'inset(0 50% 0 50% round 6px)' : 'inset(50% 0 50% 0 round 6px)', filter: 'brightness(2)' },
+    ], { duration: 300, easing: 'cubic-bezier(.55,0,.35,1)', fill: 'forwards' });
+    zip.onfinish = () => {
+      e.classList.add('done');
+      zip.cancel();
+      const r = e.getBoundingClientRect();
+      const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+      const size = Math.max(14, Math.min(r.width, r.height) * 1.6);
+      const flash = document.createElement('div');
+      flash.className = 'fx';
+      Object.assign(flash.style, { left: cx - size / 2 + 'px', top: cy - size / 2 + 'px', width: size + 'px', height: size + 'px',
+        background: 'radial-gradient(circle, #fff 0 30%, ' + color + ' 55%, transparent 72%)' });
+      document.body.appendChild(flash);
+      flash.animate([{ transform: 'scale(.2)', opacity: 1 }, { transform: 'scale(1.5)', opacity: 0 }],
+        { duration: 320, easing: 'ease-out', fill: 'forwards' }).onfinish = () => flash.remove();
+      for (let i = 0; i < 10; i++) {
+        const sp = document.createElement('div');
+        sp.className = 'fx';
+        const d = 4 + Math.random() * 4;
+        Object.assign(sp.style, { left: cx - d / 2 + 'px', top: cy - d / 2 + 'px', width: d + 'px', height: d + 'px',
+          background: i % 3 ? color : '#fff' });
+        document.body.appendChild(sp);
+        const a = (i / 10) * Math.PI * 2 + Math.random() * 0.5;
+        const dist = 26 + Math.random() * 30;
+        sp.animate([{ transform: 'translate(0,0) scale(1)', opacity: 1 },
+          { transform: `translate(${Math.cos(a) * dist}px, ${Math.sin(a) * dist}px) scale(.3)`, opacity: 0 }],
+          { duration: 420 + Math.random() * 160, easing: 'cubic-bezier(.2,.7,.3,1)', fill: 'forwards' }).onfinish = () => sp.remove();
+      }
+    };
   }
   function render() {
     updateGates();

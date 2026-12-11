@@ -1,5 +1,5 @@
 // BlockGate service worker: network first (so updates arrive on the next load), cache as offline fallback.
-const CACHE = 'blockgate-v12';
+const CACHE = 'blockgate-v13';
 const FILES = ['./', 'index.html', 'logic.js', 'worker.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));
