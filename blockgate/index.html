@@ -32,6 +32,8 @@
     box-shadow: inset 0 2px 0 var(--frame-hi), 0 10px 30px rgba(0,0,0,.35); }
   #grid { position: absolute; background-color: var(--grid); border-radius: 6px; }
   .gate { position: absolute; border-radius: 6px; box-shadow: inset 0 0 0 2px rgba(255,255,255,.35); }
+  .gate { transition: opacity 350ms, transform 350ms; }
+  .gate.done { opacity: 0; transform: scale(.6); }
   .gate::after { content: ""; position: absolute; inset: 0; margin: auto; width: 0; height: 0; border: 6px solid transparent; }
   .gate.top::after { border-bottom-color: rgba(255,255,255,.85); border-top-width: 0; }
   .gate.bottom::after { border-top-color: rgba(255,255,255,.85); border-bottom-width: 0; }
@@ -130,6 +132,7 @@
     for (const g of board.gates) {
       const e = document.createElement('div');
       e.className = 'gate ' + g.side;
+      e.dataset.color = g.color;
       e.style.background = COLORS[g.color];
       const pad = 0;
       if (g.side === 'top' || g.side === 'bottom') {
@@ -175,7 +178,13 @@
     render();
   }
 
+  // A gate disappears once no blocks of its color are left on the board.
+  function updateGates() {
+    const live = new Set(board.blocks.filter(b => !b.gone).map(b => b.color));
+    frame.querySelectorAll('.gate').forEach(e => e.classList.toggle('done', !live.has(Number(e.dataset.color))));
+  }
   function render() {
+    updateGates();
     board.blocks.forEach((b, i) => {
       const el = blockEls[i];
       if (b.gone) { el.style.display = 'none'; return; }
@@ -289,6 +298,7 @@
     $('moves').textContent = 'Moves: ' + moves;
     $('left').textContent = 'Blocks left: ' + board.blocks.filter(x => !x.gone).length;
     $('undo').disabled = history.length === 0;
+    if (exited) setTimeout(updateGates, 200);
     if (board.blocks.every(x => x.gone)) setTimeout(win, 300);
   }
 
