@@ -60,7 +60,7 @@
   <button id="restart" aria-label="Restart level">⟲</button>
 </header>
 <main><div id="frame"><div id="grid"></div></div></main>
-<div id="ver" style="color:var(--muted);opacity:.5;font-size:.75rem;padding:8px 0 10px">build 11</div>
+<div id="ver" style="color:var(--muted);opacity:.5;font-size:.75rem;padding:8px 0 10px">build 12</div>
 
 <script src="logic.js"></script>
 <script>
@@ -82,12 +82,24 @@
   function snapshot() { return board.blocks.map(b => [b.x, b.y, b.gone]); }
   function restore(s) { s.forEach((v, i) => { const b = board.blocks[i]; b.x = v[0]; b.y = v[1]; b.gone = v[2]; }); }
 
-  function load(n) {
+  // Upcoming levels are built in a background worker so a cleared level moves on instantly.
+  const ready = {};
+  let worker = null;
+  try {
+    worker = new Worker('worker.js');
+    worker.onmessage = e => { ready[e.data.n] = e.data.board; };
+  } catch (e) { worker = null; }
+  let pristine = null;
+  const copy = b => Object.assign({}, b, { walls: new Set(b.walls), gates: b.gates.map(g => Object.assign({}, g)),
+    blocks: b.blocks.map(x => Object.assign({}, x)) });
+  function load(n, fresh) {
     level = n;
-    board = G.generateLevel(level);
+    if (fresh && pristine) board = copy(pristine);
+    else { board = ready[n] || G.generateLevel(level); delete ready[n]; pristine = copy(board); }
     moves = 0; history = [];
     prog.current = level; save();
     layout();
+    if (worker && !ready[n + 1]) worker.postMessage(n + 1);
   }
 
   function layout() {
@@ -274,7 +286,7 @@
     setTimeout(() => load(level + 1), 350);
   }
 
-  $('restart').onclick = () => load(level);
+  $('restart').onclick = () => load(level, true);
   let rt;
   window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { if (!drag) { layout(); } }, 150); });
 

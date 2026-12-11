@@ -153,7 +153,7 @@
       fill: level <= 2 ? 0.36 : Math.min(0.74, 0.46 + level * 0.012),
       walls: level >= 8 ? Math.min(4, 1 + Math.floor((level - 8) / 6)) : 0,
       maxGate: level >= 12 ? 4 : 3,
-      candidates: level <= 2 ? 1 : Math.min(40, 6 + level * 2),
+      candidates: level <= 2 ? 1 : Math.min(12, 3 + level),
     };
   }
 
@@ -197,17 +197,42 @@
       const e = extent(shape.cells);
       const ok = myGates.some(g => (g.side === 'top' || g.side === 'bottom') ? e.w <= g.len : e.h <= g.len);
       if (!ok) continue;
-      const x = randInt(rng, 0, p.W - e.w), y = randInt(rng, 0, p.H - e.h);
+      // Try several spots and keep the one farthest from this color's gates, so pieces
+      // end up scattered across the board instead of stacked beside their own exit.
       const occ = occupancy(board);
-      if (!fits(board, occ, shape.cells, x, y)) continue;
-      const block = { id: id, color, cells: shape.cells, x, y, gone: false };
-      if (!canEscape(board, block)) continue;
+      let block = null, bestD = -1;
+      for (let t = 0; t < 8; t++) {
+        const x = randInt(rng, 0, p.W - e.w), y = randInt(rng, 0, p.H - e.h);
+        if (!fits(board, occ, shape.cells, x, y)) continue;
+        const cand = { id: id, color, cells: shape.cells, x, y, gone: false };
+        const d = gateDistance(board, cand);
+        if (d <= bestD) continue;
+        if (!canEscape(board, cand)) continue;
+        block = cand; bestD = d;
+      }
+      if (!block) continue;
       board.blocks.push(block);
       id++;
       filled += shape.cells.length;
       if (needColor.length && needColor[0] === color) needColor.shift();
     }
     return board;
+  }
+
+  // How far a block sits from the nearest gate of its color (block center to gate middle).
+  function gateDistance(board, b) {
+    const n = b.cells.length;
+    const cx = b.x + b.cells.reduce((a, c) => a + c[0], 0) / n;
+    const cy = b.y + b.cells.reduce((a, c) => a + c[1], 0) / n;
+    let best = Infinity;
+    for (const g of board.gates) {
+      if (g.color !== b.color) continue;
+      const m = g.start + g.len / 2 - 0.5;
+      const gx = g.side === 'left' ? -1 : g.side === 'right' ? board.W : m;
+      const gy = g.side === 'top' ? -1 : g.side === 'bottom' ? board.H : m;
+      best = Math.min(best, Math.abs(cx - gx) + Math.abs(cy - gy));
+    }
+    return best;
   }
 
   function freeCount(board) {
@@ -221,7 +246,8 @@
     for (let i = 0; i < p.candidates; i++) {
       const b = generateCandidate(level, rng);
       const cells = b.blocks.reduce((s, x) => s + x.cells.length, 0);
-      const score = cells - 3 * freeCount(b);
+      const spread = b.blocks.reduce((a, x) => a + gateDistance(b, x), 0) / Math.max(1, b.blocks.length);
+      const score = cells - 3 * freeCount(b) + 2 * spread;
       if (score > bestScore) { best = b; bestScore = score; }
     }
     // put the block list in a shuffled order so ids don't reveal the solution
