@@ -61,14 +61,16 @@
   <button id="restart" aria-label="Restart level">⟲</button>
 </header>
 <main><div id="frame"><div id="grid"></div></div></main>
-<div id="ver" style="color:var(--muted);opacity:.5;font-size:.75rem;padding:8px 0 10px">build 13</div>
+<div id="ver" style="color:var(--muted);opacity:.5;font-size:.75rem;padding:8px 0 10px">build 14</div>
 
 <script src="logic.js"></script>
 <script>
 (function () {
   'use strict';
   const G = window.BlockGate;
-  const COLORS = ['#be413a', '#356fce', '#349056', '#bd9f29', '#8e48d2', '#bd6629', '#28857b', '#c63f82'];
+  // Order = order of introduction. Chosen so every pair of the 7 used colors is clearly different
+  // (lowest CIEDE2000 difference 27; the old green/teal pair was 15). The 8th is a spare.
+  const COLORS = ['#9f2a28', '#4b80ca', '#308634', '#c8b341', '#7b3ba3', '#d88355', '#cc7aa8', '#7abed0'];
   const $ = id => document.getElementById(id);
   const frame = $('frame'), grid = $('grid');
 
