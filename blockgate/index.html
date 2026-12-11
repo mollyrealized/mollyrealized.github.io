@@ -131,7 +131,7 @@
       const e = document.createElement('div');
       e.className = 'gate ' + g.side;
       e.style.background = COLORS[g.color];
-      const pad = 3;
+      const pad = 0;
       if (g.side === 'top' || g.side === 'bottom') {
         Object.assign(e.style, { left: (gt + g.start * cs + pad) + 'px', width: (g.len * cs - 2 * pad) + 'px', height: (gt - 6) + 'px',
           top: g.side === 'top' ? '3px' : (gt + board.H * cs + 3) + 'px' });
@@ -213,6 +213,7 @@
     const { b, occ } = drag;
     const tx = drag.ox + Math.round((ev.clientX - drag.sx) / cs);
     const ty = drag.oy + Math.round((ev.clientY - drag.sy) / cs);
+    let movedThisEvent = false;
     for (let guard = 0; guard < 40; guard++) {
       const rx = tx - b.x, ry = ty - b.y;
       if (!rx && !ry) break;
@@ -224,10 +225,12 @@
         const nx = b.x + (a === 'x' ? d : 0), ny = b.y + (a === 'y' ? d : 0);
         if (!inBounds(b, nx, ny)) {
           const side = a === 'x' ? (d < 0 ? 'left' : 'right') : (d < 0 ? 'top' : 'bottom');
-          if (G.exitGate(board, occ, b, b.x, b.y, side)) { exitBlock(side); return; }
+          // Exit only from a position the block was already resting in, fully inside the gate,
+          // so it never slides sideways into a gate and through it in one motion.
+          if (!movedThisEvent && G.exitGate(board, occ, b, b.x, b.y, side)) { exitBlock(side); return; }
           continue;
         }
-        if (G.fits(board, occ, b.cells, nx, ny)) { b.x = nx; b.y = ny; moved = true; break; }
+        if (G.fits(board, occ, b.cells, nx, ny)) { b.x = nx; b.y = ny; moved = true; movedThisEvent = true; break; }
       }
       if (!moved) break;
     }
@@ -238,6 +241,10 @@
     const [dx, dy] = G.DIRS[side];
     const far = Math.max(board.W, board.H) + 2;
     b.gone = true;
+    el.style.transition = 'none';
+    el.style.transform = `translate(${b.x * cs}px, ${b.y * cs}px)`;
+    void el.offsetWidth;
+    el.style.transition = '';
     el.classList.add('leaving');
     el.style.transform = `translate(${(b.x + dx * far) * cs}px, ${(b.y + dy * far) * cs}px)`;
     if (navigator.vibrate) { try { navigator.vibrate(12); } catch (e) {} }
