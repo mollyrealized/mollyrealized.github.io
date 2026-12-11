@@ -56,34 +56,11 @@
 </head>
 <body>
 <header>
-  <div class="lvl">
-    <button id="prev" aria-label="Previous level">◀</button>
-    <span id="lvlLabel">Level 1</span>
-    <button id="next" aria-label="Next level">▶</button>
-  </div>
-  <div class="tools">
-    <button id="undo" aria-label="Undo">↶</button>
-    <button id="restart" aria-label="Restart level">⟲</button>
-    <button id="help" aria-label="How to play">?</button>
-  </div>
+  <span id="lvlLabel" class="lvl">1</span>
+  <button id="restart" aria-label="Restart level">⟲</button>
 </header>
-<div class="stats"><span id="moves">Moves: 0</span><span id="left">Blocks left: 0</span><span id="best"></span></div>
 <main><div id="frame"><div id="grid"></div></div></main>
-<div id="ver" style="color:var(--muted);opacity:.5;font-size:.75rem;padding:8px 0 10px">build 10</div>
-
-<div class="overlay" id="winBox"><div class="card">
-  <h2>Cleared!</h2>
-  <p class="center" id="winText"></p>
-  <button id="winNext">Next level</button>
-</div></div>
-
-<div class="overlay" id="helpBox"><div class="card">
-  <h2>How to play</h2>
-  <p>Drag each block out through the gate of its own color. A block fits a gate only if it isn't wider than the gate.</p>
-  <p>Blocks can't pass through each other or the striped walls, so the order you move them matters.</p>
-  <p>No timer, no lives. ↶ undoes a move, ⟲ restarts the level. Every level is guaranteed solvable.</p>
-  <button id="helpClose">Got it</button>
-</div></div>
+<div id="ver" style="color:var(--muted);opacity:.5;font-size:.75rem;padding:8px 0 10px">build 11</div>
 
 <script src="logic.js"></script>
 <script>
@@ -188,13 +165,7 @@
       el.classList.remove('leaving');
       el.style.transform = `translate(${b.x * cs}px, ${b.y * cs}px)`;
     });
-    $('lvlLabel').textContent = 'Level ' + level;
-    $('moves').textContent = 'Moves: ' + moves;
-    $('left').textContent = 'Blocks left: ' + board.blocks.filter(b => !b.gone).length;
-    $('best').textContent = prog.best[level] ? 'Best: ' + prog.best[level] : '';
-    $('prev').disabled = level <= 1;
-    $('next').disabled = level >= prog.unlocked;
-    $('undo').disabled = history.length === 0;
+    $('lvlLabel').textContent = level;
   }
 
   // ---------- dragging ----------
@@ -291,9 +262,6 @@
       moves++;
     }
     if (!exited) el.style.transform = `translate(${b.x * cs}px, ${b.y * cs}px)`;
-    $('moves').textContent = 'Moves: ' + moves;
-    $('left').textContent = 'Blocks left: ' + board.blocks.filter(x => !x.gone).length;
-    $('undo').disabled = history.length === 0;
     if (exited) setTimeout(updateGates, 200);
     if (board.blocks.every(x => x.gone)) setTimeout(win, 300);
   }
@@ -306,23 +274,11 @@
     setTimeout(() => load(level + 1), 350);
   }
 
-  $('winNext').onclick = () => { $('winBox').classList.remove('show'); load(level + 1); };
-  $('prev').onclick = () => { if (level > 1) load(level - 1); };
-  $('next').onclick = () => { if (level < prog.unlocked) load(level + 1); };
   $('restart').onclick = () => load(level);
-  $('undo').onclick = () => {
-    if (!history.length || drag) return;
-    restore(history.pop());
-    moves = Math.max(0, moves - 1);
-    render();
-  };
-  $('help').onclick = () => $('helpBox').classList.add('show');
-  $('helpClose').onclick = () => { $('helpBox').classList.remove('show'); prog.seenHelp = true; save(); };
   let rt;
   window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { if (!drag) { layout(); } }, 150); });
 
   load(Math.min(prog.current || 1, prog.unlocked));
-  if (!prog.seenHelp) $('helpBox').classList.add('show');
 
   if ('serviceWorker' in navigator) {
     // Check for a new version on every launch and whenever the app comes back to the foreground,
