@@ -44,11 +44,6 @@
   .block.drag { z-index: 5; filter: brightness(1.12) drop-shadow(0 4px 6px rgba(0,0,0,.45)); }
   .block.leaving { transition: transform 260ms ease-in, opacity 260ms ease-in; opacity: 0; pointer-events: none; }
   .cell { position: absolute; border-style: solid; border-color: rgba(0,0,0,.28); }
-  .cell::after { content: ""; position: absolute; inset: 18%;
-    background: radial-gradient(circle at 25% 25%, rgba(255,255,255,.55) 0 16%, transparent 17%),
-                radial-gradient(circle at 75% 25%, rgba(255,255,255,.55) 0 16%, transparent 17%),
-                radial-gradient(circle at 25% 75%, rgba(255,255,255,.55) 0 16%, transparent 17%),
-                radial-gradient(circle at 75% 75%, rgba(255,255,255,.55) 0 16%, transparent 17%); }
   .overlay { position: fixed; inset: 0; background: rgba(0,0,0,.75); display: none; align-items: center; justify-content: center; z-index: 20; padding: 20px; }
   .overlay.show { display: flex; }
   .card { background: var(--bg2); border-radius: 18px; padding: 22px 22px 18px; max-width: 360px; width: 100%; text-align: center; box-shadow: 0 10px 40px rgba(0,0,0,.5); animation: pop .25s ease-out; }
@@ -74,7 +69,7 @@
 </header>
 <div class="stats"><span id="moves">Moves: 0</span><span id="left">Blocks left: 0</span><span id="best"></span></div>
 <main><div id="frame"><div id="grid"></div></div></main>
-<div id="ver" style="color:var(--muted);opacity:.5;font-size:.75rem;padding:8px 0 10px">build 6</div>
+<div id="ver" style="color:var(--muted);opacity:.5;font-size:.75rem;padding:8px 0 10px">build 7</div>
 
 <div class="overlay" id="winBox"><div class="card">
   <h2>Cleared!</h2>
