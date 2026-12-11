@@ -54,7 +54,9 @@
     for (const f of FAMILIES) {
       if (level < f.tier) continue;
       const rots = rotations(f.base);
-      for (const s of rots) pool.push({ cells: s, weight: f.w / rots.length });
+      // On big later boards, fewer single squares so the board isn't confetti.
+      const w = f.base.length === 1 && level >= 20 ? f.w * 0.35 : f.w;
+      for (const s of rots) pool.push({ cells: s, weight: w / rots.length });
     }
     return pool;
   }
@@ -147,12 +149,14 @@
   // therefore always works, so every level is solvable.
   function levelParams(level) {
     return {
-      W: 5 + (level >= 6 ? 1 : 0) + (level >= 15 ? 1 : 0),
-      H: 6 + (level >= 4 ? 1 : 0) + (level >= 10 ? 1 : 0) + (level >= 20 ? 1 : 0),
+      // The board keeps growing past level 20 (up to 9 x 12) while the fill stays around two-thirds,
+      // so big levels are long and tangled without jamming so tight there's only one move left.
+      W: 5 + (level >= 6 ? 1 : 0) + (level >= 15 ? 1 : 0) + (level >= 30 ? 1 : 0) + (level >= 45 ? 1 : 0),
+      H: 6 + (level >= 4 ? 1 : 0) + (level >= 10 ? 1 : 0) + (level >= 20 ? 1 : 0) + (level >= 26 ? 1 : 0) + (level >= 36 ? 1 : 0) + (level >= 50 ? 1 : 0),
       colors: Math.min(7, 2 + Math.floor((level + 1) / 3)),
-      fill: level <= 2 ? 0.36 : Math.min(0.74, 0.46 + level * 0.012),
-      walls: level >= 8 ? Math.min(4, 1 + Math.floor((level - 8) / 6)) : 0,
-      maxGate: level >= 12 ? 4 : 3,
+      fill: level <= 2 ? 0.36 : Math.min(0.66, 0.46 + level * 0.012),
+      walls: level >= 8 ? Math.min(7, 1 + Math.floor((level - 8) / 6)) : 0,
+      maxGate: level >= 30 ? 5 : level >= 12 ? 4 : 3,
       candidates: level <= 2 ? 1 : Math.min(12, 3 + level),
     };
   }
@@ -186,12 +190,14 @@
     const free = p.W * p.H - board.walls.size;
     let filled = 0, id = 0;
     const needColor = [...colorsWithGates];
-    for (let attempt = 0; attempt < 900 && filled < free * p.fill; attempt++) {
+    for (let attempt = 0, tries = Math.round(900 * free / 42); attempt < tries && filled < free * p.fill; attempt++) {
       // favor colors that have few blocks so far, to keep the board mixed
       const counts = {};
       for (const b of board.blocks) counts[b.color] = (counts[b.color] || 0) + 1;
-      const wts = colorsWithGates.map(c => ({ c, weight: 1 / Math.pow(1 + (counts[c] || 0), 2) }));
-      const color = needColor.length ? needColor[0] : pickWeighted(rng, wts).c;
+      const wts = colorsWithGates.map(c => ({ c, weight: 1 / Math.pow(1 + (counts[c] || 0), 3) }));
+      const fewest = Math.min(...colorsWithGates.map(c => counts[c] || 0));
+      const behind = colorsWithGates.filter(c => (counts[c] || 0) === fewest);
+      const color = needColor.length ? needColor[0] : rng() < 0.6 ? pick(rng, behind) : pickWeighted(rng, wts).c;
       const myGates = board.gates.filter(g => g.color === color);
       const shape = pickWeighted(rng, pool);
       const e = extent(shape.cells);
