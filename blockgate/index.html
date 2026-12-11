@@ -199,7 +199,7 @@
     ev.preventDefault();
     el.setPointerCapture(ev.pointerId);
     drag = { b, el, sx: ev.clientX, sy: ev.clientY, ox: b.x, oy: b.y, before: snapshot(),
-      occ: G.occupancy(board, b.id), id: ev.pointerId };
+      occ: G.occupancy(board, b.id), id: ev.pointerId, lx: ev.clientX, ly: ev.clientY };
     el.classList.add('drag');
     el.addEventListener('pointermove', onMove);
     el.addEventListener('pointerup', endDrag);
@@ -208,11 +208,31 @@
   function inBounds(b, x, y) {
     return b.cells.every(([cx, cy]) => x + cx >= 0 && y + cy >= 0 && x + cx < board.W && y + cy < board.H);
   }
+  // Which edge of the board (if any) the block is pressed against, and whether the finger is pushing past it.
+  function pressing(b, fx, fy) {
+    const xs = b.cells.map(c => b.x + c[0]), ys = b.cells.map(c => b.y + c[1]);
+    if (Math.min(...ys) === 0 && fy < b.y - 0.25) return 'top';
+    if (Math.max(...ys) === board.H - 1 && fy > b.y + 0.25) return 'bottom';
+    if (Math.min(...xs) === 0 && fx < b.x - 0.25) return 'left';
+    if (Math.max(...xs) === board.W - 1 && fx > b.x + 0.25) return 'right';
+    return null;
+  }
+  // Cells to move toward a fractional target; thr is how far past a cell boundary the finger must go.
+  function stepTarget(cur, f, thr) {
+    const d = f - cur;
+    return d >= 0 ? cur + Math.floor(d + 1 - thr) : cur - Math.floor(-d + 1 - thr);
+  }
   function onMove(ev) {
     if (!drag || ev.pointerId !== drag.id) return;
     const { b, occ } = drag;
-    const tx = drag.ox + Math.round((ev.clientX - drag.sx) / cs);
-    const ty = drag.oy + Math.round((ev.clientY - drag.sy) / cs);
+    const fx = drag.ox + (ev.clientX - drag.sx) / cs;
+    const fy = drag.oy + (ev.clientY - drag.sy) / cs;
+    // While the block is pressed against an edge, sideways drift of the finger must be
+    // nearly a full cell before the block slides along the edge, so pushing outward
+    // never nudges a misaligned block into a gate by accident.
+    const press = pressing(b, fx, fy);
+    const tx = stepTarget(b.x, fx, press === 'top' || press === 'bottom' ? 0.95 : 0.5);
+    const ty = stepTarget(b.y, fy, press === 'left' || press === 'right' ? 0.95 : 0.5);
     let movedThisEvent = false;
     for (let guard = 0; guard < 40; guard++) {
       const rx = tx - b.x, ry = ty - b.y;
@@ -225,15 +245,17 @@
         const nx = b.x + (a === 'x' ? d : 0), ny = b.y + (a === 'y' ? d : 0);
         if (!inBounds(b, nx, ny)) {
           const side = a === 'x' ? (d < 0 ? 'left' : 'right') : (d < 0 ? 'top' : 'bottom');
-          // Exit only from a position the block was already resting in, fully inside the gate,
-          // so it never slides sideways into a gate and through it in one motion.
-          if (!movedThisEvent && G.exitGate(board, occ, b, b.x, b.y, side)) { exitBlock(side); return; }
+          // Exit only when the block is already resting fully inside the gate and the finger
+          // then pushes outward a further half cell. A block that just slid into line stops there.
+          const push = a === 'x' ? (ev.clientX - drag.lx) * d : (ev.clientY - drag.ly) * d;
+          if (!movedThisEvent && push >= cs * 0.5 && G.exitGate(board, occ, b, b.x, b.y, side)) { exitBlock(side); return; }
           continue;
         }
         if (G.fits(board, occ, b.cells, nx, ny)) { b.x = nx; b.y = ny; moved = true; movedThisEvent = true; break; }
       }
       if (!moved) break;
     }
+    if (movedThisEvent) { drag.lx = ev.clientX; drag.ly = ev.clientY; }
     drag.el.style.transform = `translate(${b.x * cs}px, ${b.y * cs}px)`;
   }
   function exitBlock(side) {
