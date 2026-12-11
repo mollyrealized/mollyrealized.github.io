@@ -69,7 +69,7 @@
 </header>
 <div class="stats"><span id="moves">Moves: 0</span><span id="left">Blocks left: 0</span><span id="best"></span></div>
 <main><div id="frame"><div id="grid"></div></div></main>
-<div id="ver" style="color:var(--muted);opacity:.5;font-size:.75rem;padding:8px 0 10px">build 7</div>
+<div id="ver" style="color:var(--muted);opacity:.5;font-size:.75rem;padding:8px 0 10px">build 8</div>
 
 <div class="overlay" id="winBox"><div class="card">
   <h2>Cleared!</h2>
@@ -303,8 +303,7 @@
     if (!prev || moves < prev) prog.best[level] = moves;
     prog.unlocked = Math.max(prog.unlocked, level + 1);
     save();
-    $('winText').textContent = `Level ${level} in ${moves} moves` + (prev && moves < prev ? ' - a new best!' : prev ? ` (best: ${prog.best[level]})` : '.');
-    $('winBox').classList.add('show');
+    setTimeout(() => load(level + 1), 350);
   }
 
   $('winNext').onclick = () => { $('winBox').classList.remove('show'); load(level + 1); };
