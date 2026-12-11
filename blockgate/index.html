@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#1b1f4a">
+<meta name="robots" content="noindex">
+<title>BlockGate</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+  :root {
+    --bg: #1b1f4a; --bg2: #262b63; --frame: #3a3f8f; --frame-hi: #4c52ad;
+    --grid: #2d3275; --text: #eef0ff; --muted: #a9aee0; --btn: #3b41a0;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; background: radial-gradient(circle at 50% 30%, var(--bg2), var(--bg)); color: var(--text);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; overscroll-behavior: none; user-select: none; -webkit-user-select: none; }
+  body { display: flex; flex-direction: column; align-items: center; padding: env(safe-area-inset-top) 12px env(safe-area-inset-bottom); }
+  header { width: 100%; max-width: 520px; display: flex; align-items: center; justify-content: space-between; padding: 14px 0 6px; gap: 8px; }
+  .lvl { display: flex; align-items: center; gap: 6px; font-weight: 800; font-size: 1.25rem; }
+  .lvl button { width: 34px; height: 34px; padding: 0; font-size: 1rem; }
+  button { background: var(--btn); color: var(--text); border: 0; border-radius: 12px; font: inherit; font-weight: 700;
+    padding: 8px 12px; box-shadow: 0 3px 0 #23276b; cursor: pointer; touch-action: manipulation; }
+  button:active { transform: translateY(2px); box-shadow: 0 1px 0 #23276b; }
+  button:disabled { opacity: .35; }
+  .tools { display: flex; gap: 8px; }
+  .stats { width: 100%; max-width: 520px; display: flex; justify-content: space-between; color: var(--muted); font-size: .95rem; padding: 2px 2px 10px; }
+  main { flex: 1; display: flex; align-items: center; justify-content: center; width: 100%; }
+  #frame { position: relative; background: var(--frame); border-radius: 18px; overflow: hidden; touch-action: none;
+    box-shadow: inset 0 2px 0 var(--frame-hi), 0 10px 30px rgba(0,0,0,.35); }
+  #grid { position: absolute; background-color: var(--grid); border-radius: 6px; }
+  .gate { position: absolute; border-radius: 6px; box-shadow: inset 0 0 0 2px rgba(255,255,255,.35); }
+  .gate::after { content: ""; position: absolute; inset: 0; margin: auto; width: 0; height: 0; border: 6px solid transparent; }
+  .gate.top::after { border-bottom-color: rgba(255,255,255,.85); border-top-width: 0; }
+  .gate.bottom::after { border-top-color: rgba(255,255,255,.85); border-bottom-width: 0; }
+  .gate.left::after { border-right-color: rgba(255,255,255,.85); border-left-width: 0; }
+  .gate.right::after { border-left-color: rgba(255,255,255,.85); border-right-width: 0; }
+  .wall { position: absolute; background: repeating-linear-gradient(45deg, #15183d 0 6px, #1e2250 6px 12px); border-radius: 6px; }
+  .block { position: absolute; left: 0; top: 0; transition: transform 70ms linear, opacity 220ms; will-change: transform; cursor: grab; }
+  .block.drag { z-index: 5; filter: brightness(1.12) drop-shadow(0 4px 6px rgba(0,0,0,.45)); }
+  .block.leaving { transition: transform 260ms ease-in, opacity 260ms ease-in; opacity: 0; pointer-events: none; }
+  .cell { position: absolute; border-style: solid; border-color: rgba(0,0,0,.28); }
+  .cell::after { content: ""; position: absolute; inset: 18%;
+    background: radial-gradient(circle at 25% 25%, rgba(255,255,255,.55) 0 16%, transparent 17%),
+                radial-gradient(circle at 75% 25%, rgba(255,255,255,.55) 0 16%, transparent 17%),
+                radial-gradient(circle at 25% 75%, rgba(255,255,255,.55) 0 16%, transparent 17%),
+                radial-gradient(circle at 75% 75%, rgba(255,255,255,.55) 0 16%, transparent 17%); }
+  .overlay { position: fixed; inset: 0; background: rgba(10,12,35,.72); display: none; align-items: center; justify-content: center; z-index: 20; padding: 20px; }
+  .overlay.show { display: flex; }
+  .card { background: var(--bg2); border-radius: 18px; padding: 22px 22px 18px; max-width: 360px; width: 100%; text-align: center; box-shadow: 0 10px 40px rgba(0,0,0,.5); animation: pop .25s ease-out; }
+  .card h2 { margin: 0 0 8px; }
+  .card p { color: var(--muted); line-height: 1.45; margin: 8px 0; text-align: left; }
+  .card .center { text-align: center; }
+  .card button { margin-top: 12px; width: 100%; padding: 12px; }
+  @keyframes pop { from { transform: scale(.85); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+</style>
+</head>
+<body>
+<header>
+  <div class="lvl">
+    <button id="prev" aria-label="Previous level">◀</button>
+    <span id="lvlLabel">Level 1</span>
+    <button id="next" aria-label="Next level">▶</button>
+  </div>
+  <div class="tools">
+    <button id="undo" aria-label="Undo">↶</button>
+    <button id="restart" aria-label="Restart level">⟲</button>
+    <button id="help" aria-label="How to play">?</button>
+  </div>
+</header>
+<div class="stats"><span id="moves">Moves: 0</span><span id="left">Blocks left: 0</span><span id="best"></span></div>
+<main><div id="frame"><div id="grid"></div></div></main>
+
+<div class="overlay" id="winBox"><div class="card">
+  <h2>Cleared!</h2>
+  <p class="center" id="winText"></p>
+  <button id="winNext">Next level</button>
+</div></div>
+
+<div class="overlay" id="helpBox"><div class="card">
+  <h2>How to play</h2>
+  <p>Drag each block out through the gate of its own color. A block fits a gate only if it isn't wider than the gate.</p>
+  <p>Blocks can't pass through each other or the striped walls, so the order you move them matters.</p>
+  <p>No timer, no lives. ↶ undoes a move, ⟲ restarts the level. Every level is guaranteed solvable.</p>
+  <button id="helpClose">Got it</button>
+</div></div>
+
+<script src="logic.js"></script>
+<script>
+(function () {
+  'use strict';
+  const G = window.BlockGate;
+  const COLORS = ['#e8453c', '#3b82f6', '#22c55e', '#facc15', '#a855f7', '#f97316', '#14b8a6', '#ec4899'];
+  const $ = id => document.getElementById(id);
+  const frame = $('frame'), grid = $('grid');
+
+  // ---------- saved progress (per browser) ----------
+  const KEY = 'blockgate.progress.v1';
+  let prog = { current: 1, unlocked: 1, best: {}, seenHelp: false };
+  try { const s = JSON.parse(localStorage.getItem(KEY)); if (s) prog = Object.assign(prog, s); } catch (e) {}
+  function save() { try { localStorage.setItem(KEY, JSON.stringify(prog)); } catch (e) {} }
+
+  let level, board, cs, gt, moves, history, blockEls;
+
+  function snapshot() { return board.blocks.map(b => [b.x, b.y, b.gone]); }
+  function restore(s) { s.forEach((v, i) => { const b = board.blocks[i]; b.x = v[0]; b.y = v[1]; b.gone = v[2]; }); }
+
+  function load(n) {
+    level = n;
+    board = G.generateLevel(level);
+    moves = 0; history = [];
+    prog.current = level; save();
+    layout();
+  }
+
+  function layout() {
+    const availW = Math.min(window.innerWidth - 24, 520);
+    const availH = window.innerHeight - 150;
+    cs = Math.floor(Math.min(availW / (board.W + 0.9), availH / (board.H + 0.9)));
+    cs = Math.max(26, Math.min(cs, 72));
+    gt = Math.round(cs * 0.42);
+    frame.style.width = (board.W * cs + 2 * gt) + 'px';
+    frame.style.height = (board.H * cs + 2 * gt) + 'px';
+    frame.querySelectorAll('.gate').forEach(e => e.remove());
+    Object.assign(grid.style, { left: gt + 'px', top: gt + 'px', width: board.W * cs + 'px', height: board.H * cs + 'px',
+      backgroundImage: 'linear-gradient(rgba(255,255,255,.06) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.06) 1px, transparent 1px)',
+      backgroundSize: cs + 'px ' + cs + 'px' });
+    for (const g of board.gates) {
+      const e = document.createElement('div');
+      e.className = 'gate ' + g.side;
+      e.style.background = COLORS[g.color];
+      const pad = 3;
+      if (g.side === 'top' || g.side === 'bottom') {
+        Object.assign(e.style, { left: (gt + g.start * cs + pad) + 'px', width: (g.len * cs - 2 * pad) + 'px', height: (gt - 6) + 'px',
+          top: g.side === 'top' ? '3px' : (gt + board.H * cs + 3) + 'px' });
+      } else {
+        Object.assign(e.style, { top: (gt + g.start * cs + pad) + 'px', height: (g.len * cs - 2 * pad) + 'px', width: (gt - 6) + 'px',
+          left: g.side === 'left' ? '3px' : (gt + board.W * cs + 3) + 'px' });
+      }
+      frame.appendChild(e);
+    }
+    grid.innerHTML = '';
+    for (const k of board.walls) {
+      const [x, y] = k.split(',').map(Number);
+      const w = document.createElement('div');
+      w.className = 'wall';
+      Object.assign(w.style, { left: x * cs + 2 + 'px', top: y * cs + 2 + 'px', width: cs - 4 + 'px', height: cs - 4 + 'px' });
+      grid.appendChild(w);
+    }
+    blockEls = board.blocks.map(b => {
+      const el = document.createElement('div');
+      el.className = 'block';
+      const set = new Set(b.cells.map(c => c[0] + ',' + c[1]));
+      const has = (x, y) => set.has(x + ',' + y);
+      const bw = Math.max(2, Math.round(cs * 0.06));
+      for (const [x, y] of b.cells) {
+        const c = document.createElement('div');
+        c.className = 'cell';
+        const L = !has(x - 1, y), R = !has(x + 1, y), T = !has(x, y - 1), B = !has(x, y + 1);
+        const r = Math.round(cs * 0.2);
+        Object.assign(c.style, {
+          left: x * cs + 'px', top: y * cs + 'px', width: cs + 'px', height: cs + 'px',
+          background: COLORS[b.color],
+          borderWidth: `${T ? bw : 0}px ${R ? bw : 0}px ${B ? bw : 0}px ${L ? bw : 0}px`,
+          borderRadius: `${T && L ? r : 0}px ${T && R ? r : 0}px ${B && R ? r : 0}px ${B && L ? r : 0}px`,
+        });
+        el.appendChild(c);
+      }
+      el.addEventListener('pointerdown', ev => startDrag(ev, b, el));
+      grid.appendChild(el);
+      return el;
+    });
+    render();
+  }
+
+  function render() {
+    board.blocks.forEach((b, i) => {
+      const el = blockEls[i];
+      if (b.gone) { el.style.display = 'none'; return; }
+      el.style.display = '';
+      el.classList.remove('leaving');
+      el.style.transform = `translate(${b.x * cs}px, ${b.y * cs}px)`;
+    });
+    $('lvlLabel').textContent = 'Level ' + level;
+    $('moves').textContent = 'Moves: ' + moves;
+    $('left').textContent = 'Blocks left: ' + board.blocks.filter(b => !b.gone).length;
+    $('best').textContent = prog.best[level] ? 'Best: ' + prog.best[level] : '';
+    $('prev').disabled = level <= 1;
+    $('next').disabled = level >= prog.unlocked;
+    $('undo').disabled = history.length === 0;
+  }
+
+  // ---------- dragging ----------
+  let drag = null;
+  function startDrag(ev, b, el) {
+    if (drag || b.gone) return;
+    ev.preventDefault();
+    el.setPointerCapture(ev.pointerId);
+    drag = { b, el, sx: ev.clientX, sy: ev.clientY, ox: b.x, oy: b.y, before: snapshot(),
+      occ: G.occupancy(board, b.id), id: ev.pointerId };
+    el.classList.add('drag');
+    el.addEventListener('pointermove', onMove);
+    el.addEventListener('pointerup', endDrag);
+    el.addEventListener('pointercancel', endDrag);
+  }
+  function inBounds(b, x, y) {
+    return b.cells.every(([cx, cy]) => x + cx >= 0 && y + cy >= 0 && x + cx < board.W && y + cy < board.H);
+  }
+  function onMove(ev) {
+    if (!drag || ev.pointerId !== drag.id) return;
+    const { b, occ } = drag;
+    const tx = drag.ox + Math.round((ev.clientX - drag.sx) / cs);
+    const ty = drag.oy + Math.round((ev.clientY - drag.sy) / cs);
+    for (let guard = 0; guard < 40; guard++) {
+      const rx = tx - b.x, ry = ty - b.y;
+      if (!rx && !ry) break;
+      const axes = Math.abs(rx) >= Math.abs(ry) ? ['x', 'y'] : ['y', 'x'];
+      let moved = false;
+      for (const a of axes) {
+        const d = a === 'x' ? Math.sign(rx) : Math.sign(ry);
+        if (!d) continue;
+        const nx = b.x + (a === 'x' ? d : 0), ny = b.y + (a === 'y' ? d : 0);
+        if (!inBounds(b, nx, ny)) {
+          const side = a === 'x' ? (d < 0 ? 'left' : 'right') : (d < 0 ? 'top' : 'bottom');
+          if (G.exitGate(board, occ, b, b.x, b.y, side)) { exitBlock(side); return; }
+          continue;
+        }
+        if (G.fits(board, occ, b.cells, nx, ny)) { b.x = nx; b.y = ny; moved = true; break; }
+      }
+      if (!moved) break;
+    }
+    drag.el.style.transform = `translate(${b.x * cs}px, ${b.y * cs}px)`;
+  }
+  function exitBlock(side) {
+    const { b, el } = drag;
+    const [dx, dy] = G.DIRS[side];
+    const far = Math.max(board.W, board.H) + 2;
+    b.gone = true;
+    el.classList.add('leaving');
+    el.style.transform = `translate(${(b.x + dx * far) * cs}px, ${(b.y + dy * far) * cs}px)`;
+    if (navigator.vibrate) { try { navigator.vibrate(12); } catch (e) {} }
+    finishDrag(true);
+    setTimeout(() => { if (b.gone) el.style.display = 'none'; }, 280);
+  }
+  function endDrag() { if (drag) finishDrag(false); }
+  function finishDrag(exited) {
+    const { b, el, before, ox, oy } = drag;
+    el.classList.remove('drag');
+    el.removeEventListener('pointermove', onMove);
+    el.removeEventListener('pointerup', endDrag);
+    el.removeEventListener('pointercancel', endDrag);
+    drag = null;
+    if (exited || b.x !== ox || b.y !== oy) {
+      history.push(before);
+      moves++;
+    }
+    if (!exited) el.style.transform = `translate(${b.x * cs}px, ${b.y * cs}px)`;
+    $('moves').textContent = 'Moves: ' + moves;
+    $('left').textContent = 'Blocks left: ' + board.blocks.filter(x => !x.gone).length;
+    $('undo').disabled = history.length === 0;
+    if (board.blocks.every(x => x.gone)) setTimeout(win, 300);
+  }
+
+  function win() {
+    const prev = prog.best[level];
+    if (!prev || moves < prev) prog.best[level] = moves;
+    prog.unlocked = Math.max(prog.unlocked, level + 1);
+    save();
+    $('winText').textContent = `Level ${level} in ${moves} moves` + (prev && moves < prev ? ' - a new best!' : prev ? ` (best: ${prog.best[level]})` : '.');
+    $('winBox').classList.add('show');
+  }
+
+  $('winNext').onclick = () => { $('winBox').classList.remove('show'); load(level + 1); };
+  $('prev').onclick = () => { if (level > 1) load(level - 1); };
+  $('next').onclick = () => { if (level < prog.unlocked) load(level + 1); };
+  $('restart').onclick = () => load(level);
+  $('undo').onclick = () => {
+    if (!history.length || drag) return;
+    restore(history.pop());
+    moves = Math.max(0, moves - 1);
+    render();
+  };
+  $('help').onclick = () => $('helpBox').classList.add('show');
+  $('helpClose').onclick = () => { $('helpBox').classList.remove('show'); prog.seenHelp = true; save(); };
+  let rt;
+  window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { if (!drag) { layout(); } }, 150); });
+
+  load(Math.min(prog.current || 1, prog.unlocked));
+  if (!prog.seenHelp) $('helpBox').classList.add('show');
+
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+  }
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,237 @@
+// BlockGate - game logic and level generator (no DOM here, so it can be tested in Node)
+(function (root) {
+  'use strict';
+
+  // ---------- seeded random ----------
+  function mulberry32(seed) {
+    let a = seed >>> 0;
+    return function () {
+      a = (a + 0x6D2B79F5) >>> 0;
+      let t = a;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  function randInt(rng, lo, hi) { return lo + Math.floor(rng() * (hi - lo + 1)); }
+  function pick(rng, arr) { return arr[Math.floor(rng() * arr.length)]; }
+
+  // ---------- shapes ----------
+  function norm(cells) {
+    const mx = Math.min(...cells.map(c => c[0]));
+    const my = Math.min(...cells.map(c => c[1]));
+    const out = cells.map(c => [c[0] - mx, c[1] - my]);
+    out.sort((a, b) => a[1] - b[1] || a[0] - b[0]);
+    return out;
+  }
+  function rotations(cells) {
+    const seen = new Set();
+    const out = [];
+    let cur = cells;
+    for (let m = 0; m < 2; m++) {
+      for (let r = 0; r < 4; r++) {
+        cur = norm(cur.map(([x, y]) => [-y, x]));
+        const key = JSON.stringify(cur);
+        if (!seen.has(key)) { seen.add(key); out.push(cur); }
+      }
+      cur = norm(cells.map(([x, y]) => [-x, y]));
+    }
+    return out;
+  }
+  // tier = earliest level the shape family appears
+  const FAMILIES = [
+    { tier: 1, w: 3, base: [[0, 0]] },
+    { tier: 1, w: 5, base: [[0, 0], [1, 0]] },
+    { tier: 1, w: 3, base: [[0, 0], [1, 0], [2, 0]] },
+    { tier: 2, w: 3, base: [[0, 0], [1, 0], [0, 1], [1, 1]] },
+    { tier: 3, w: 4, base: [[0, 0], [0, 1], [1, 1]] },
+    { tier: 6, w: 3, base: [[0, 0], [0, 1], [0, 2], [1, 2]] },
+    { tier: 9, w: 2, base: [[0, 0], [1, 0], [2, 0], [1, 1]] },
+    { tier: 12, w: 2, base: [[0, 0], [1, 0], [1, 1], [2, 1]] },
+  ];
+  function shapePool(level) {
+    const pool = [];
+    for (const f of FAMILIES) {
+      if (level < f.tier) continue;
+      const rots = rotations(f.base);
+      for (const s of rots) pool.push({ cells: s, weight: f.w / rots.length });
+    }
+    return pool;
+  }
+  function pickWeighted(rng, pool) {
+    const total = pool.reduce((s, p) => s + p.weight, 0);
+    let r = rng() * total;
+    for (const p of pool) { r -= p.weight; if (r <= 0) return p; }
+    return pool[pool.length - 1];
+  }
+  function extent(cells) {
+    return {
+      w: Math.max(...cells.map(c => c[0])) + 1,
+      h: Math.max(...cells.map(c => c[1])) + 1,
+    };
+  }
+
+  // ---------- board helpers ----------
+  // board: {W, H, walls:Set("x,y"), gates:[{side,start,len,color}], blocks:[{id,color,cells,x,y,gone}]}
+  function occupancy(board, ignoreId) {
+    const occ = new Map();
+    for (const k of board.walls) occ.set(k, -1);
+    for (const b of board.blocks) {
+      if (b.gone || b.id === ignoreId) continue;
+      for (const [cx, cy] of b.cells) occ.set((b.x + cx) + ',' + (b.y + cy), b.id);
+    }
+    return occ;
+  }
+  function fits(board, occ, cells, x, y) {
+    for (const [cx, cy] of cells) {
+      const ax = x + cx, ay = y + cy;
+      if (ax < 0 || ay < 0 || ax >= board.W || ay >= board.H) return false;
+      if (occ.has(ax + ',' + ay)) return false;
+    }
+    return true;
+  }
+  const DIRS = { top: [0, -1], bottom: [0, 1], left: [-1, 0], right: [1, 0] };
+
+  // Can the block, sitting at (x,y), slide out through `side` right now?
+  function exitGate(board, occ, block, x, y, side) {
+    const cells = block.cells.map(([cx, cy]) => [x + cx, y + cy]);
+    const xs = cells.map(c => c[0]), ys = cells.map(c => c[1]);
+    const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
+    let touching, lo, hi;
+    if (side === 'top') { touching = minY === 0; lo = minX; hi = maxX; }
+    else if (side === 'bottom') { touching = maxY === board.H - 1; lo = minX; hi = maxX; }
+    else if (side === 'left') { touching = minX === 0; lo = minY; hi = maxY; }
+    else { touching = maxX === board.W - 1; lo = minY; hi = maxY; }
+    if (!touching) return null;
+    const gate = board.gates.find(g => g.side === side && g.color === block.color && lo >= g.start && hi < g.start + g.len);
+    if (!gate) return null;
+    // every cell must have a clear run to the edge (cells of the block itself don't count)
+    const own = new Set(cells.map(c => c[0] + ',' + c[1]));
+    const [dx, dy] = DIRS[side];
+    for (const [ax, ay] of cells) {
+      let px = ax + dx, py = ay + dy;
+      while (px >= 0 && py >= 0 && px < board.W && py < board.H) {
+        const k = px + ',' + py;
+        if (!own.has(k) && occ.has(k)) return null;
+        px += dx; py += dy;
+      }
+    }
+    return gate;
+  }
+
+  // BFS: can this block reach any exit, given the other blocks currently present?
+  function canEscape(board, block) {
+    const occ = occupancy(board, block.id);
+    const start = block.x + ',' + block.y;
+    const seen = new Set([start]);
+    const queue = [[block.x, block.y]];
+    while (queue.length) {
+      const [x, y] = queue.shift();
+      for (const side of ['top', 'bottom', 'left', 'right']) {
+        if (exitGate(board, occ, block, x, y, side)) return true;
+      }
+      for (const [dx, dy] of Object.values(DIRS)) {
+        const nx = x + dx, ny = y + dy, k = nx + ',' + ny;
+        if (seen.has(k)) continue;
+        if (!fits(board, occ, block.cells, nx, ny)) continue;
+        seen.add(k);
+        queue.push([nx, ny]);
+      }
+    }
+    return false;
+  }
+
+  // ---------- level generator ----------
+  // Blocks are placed in reverse solving order: each new block must be able to escape
+  // with every earlier-placed block still on the board. Removing them newest-first
+  // therefore always works, so every level is solvable.
+  function levelParams(level) {
+    return {
+      W: 5 + (level >= 6 ? 1 : 0) + (level >= 15 ? 1 : 0),
+      H: 6 + (level >= 4 ? 1 : 0) + (level >= 10 ? 1 : 0) + (level >= 20 ? 1 : 0),
+      colors: Math.min(7, 2 + Math.floor((level + 1) / 3)),
+      fill: level <= 2 ? 0.36 : Math.min(0.74, 0.46 + level * 0.012),
+      walls: level >= 8 ? Math.min(4, 1 + Math.floor((level - 8) / 6)) : 0,
+      maxGate: level >= 12 ? 4 : 3,
+      candidates: level <= 2 ? 1 : Math.min(40, 6 + level * 2),
+    };
+  }
+
+  function makeGates(rng, p) {
+    const gates = [];
+    const sideLen = s => (s === 'top' || s === 'bottom') ? p.W : p.H;
+    for (let c = 0; c < p.colors; c++) {
+      for (let tries = 0; tries < 60; tries++) {
+        const side = pick(rng, ['top', 'bottom', 'left', 'right']);
+        const len = randInt(rng, 2, Math.min(p.maxGate, sideLen(side) - 1));
+        const start = randInt(rng, 0, sideLen(side) - len);
+        const clash = gates.some(g => g.side === side && start < g.start + g.len + 0 && g.start < start + len);
+        if (clash) continue;
+        gates.push({ side, start, len, color: c });
+        break;
+      }
+    }
+    return gates;
+  }
+
+  function generateCandidate(level, rng) {
+    const p = levelParams(level);
+    const board = { W: p.W, H: p.H, walls: new Set(), gates: makeGates(rng, p), blocks: [] };
+    const colorsWithGates = [...new Set(board.gates.map(g => g.color))];
+    for (let i = 0; i < p.walls; i++) {
+      const x = randInt(rng, 1, p.W - 2), y = randInt(rng, 1, p.H - 2);
+      board.walls.add(x + ',' + y);
+    }
+    const pool = shapePool(level);
+    const free = p.W * p.H - board.walls.size;
+    let filled = 0, id = 0;
+    const needColor = [...colorsWithGates];
+    for (let attempt = 0; attempt < 900 && filled < free * p.fill; attempt++) {
+      // favor colors that have few blocks so far, to keep the board mixed
+      const counts = {};
+      for (const b of board.blocks) counts[b.color] = (counts[b.color] || 0) + 1;
+      const wts = colorsWithGates.map(c => ({ c, weight: 1 / Math.pow(1 + (counts[c] || 0), 2) }));
+      const color = needColor.length ? needColor[0] : pickWeighted(rng, wts).c;
+      const myGates = board.gates.filter(g => g.color === color);
+      const shape = pickWeighted(rng, pool);
+      const e = extent(shape.cells);
+      const ok = myGates.some(g => (g.side === 'top' || g.side === 'bottom') ? e.w <= g.len : e.h <= g.len);
+      if (!ok) continue;
+      const x = randInt(rng, 0, p.W - e.w), y = randInt(rng, 0, p.H - e.h);
+      const occ = occupancy(board);
+      if (!fits(board, occ, shape.cells, x, y)) continue;
+      const block = { id: id, color, cells: shape.cells, x, y, gone: false };
+      if (!canEscape(board, block)) continue;
+      board.blocks.push(block);
+      id++;
+      filled += shape.cells.length;
+      if (needColor.length && needColor[0] === color) needColor.shift();
+    }
+    return board;
+  }
+
+  function freeCount(board) {
+    return board.blocks.filter(b => canEscape(board, b)).length;
+  }
+
+  function generateLevel(level) {
+    const rng = mulberry32(level * 9973 + 1234567);
+    const p = levelParams(level);
+    let best = null, bestScore = -Infinity;
+    for (let i = 0; i < p.candidates; i++) {
+      const b = generateCandidate(level, rng);
+      const cells = b.blocks.reduce((s, x) => s + x.cells.length, 0);
+      const score = cells - 3 * freeCount(b);
+      if (score > bestScore) { best = b; bestScore = score; }
+    }
+    // put the block list in a shuffled order so ids don't reveal the solution
+    const order = best.blocks.map((_, i) => i);
+    for (let i = order.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; }
+    best.blocks = order.map((i, n) => Object.assign({}, best.blocks[i], { id: n }));
+    return best;
+  }
+
+  const api = { generateLevel, levelParams, occupancy, fits, exitGate, canEscape, DIRS };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  else root.BlockGate = api;
+})(this);
