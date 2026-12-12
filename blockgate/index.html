@@ -61,7 +61,7 @@
   <button id="restart" aria-label="Restart level">⟲</button>
 </header>
 <main><div id="frame"><div id="grid"></div></div></main>
-<div id="ver" style="color:var(--muted);opacity:.5;font-size:.75rem;padding:8px 0 10px">build 16</div>
+<div id="ver" style="color:var(--muted);opacity:.5;font-size:.75rem;padding:8px 0 10px">build 17</div>
 
 <script src="logic.js"></script>
 <script>
@@ -116,10 +116,10 @@
   }
 
   function layout() {
-    const availW = Math.min(window.innerWidth - 24, 520);
-    const availH = window.innerHeight - 150;
+    const availW = Math.min(window.innerWidth - 12, 560);
+    const availH = window.innerHeight - 120;
     cs = Math.floor(Math.min(availW / (board.W + 0.9), availH / (board.H + 0.9)));
-    cs = Math.max(26, Math.min(cs, 72));
+    cs = Math.max(24, Math.min(cs, 60));
     gt = Math.round(cs * 0.42);
     frame.style.width = (board.W * cs + 2 * gt) + 'px';
     frame.style.height = (board.H * cs + 2 * gt) + 'px';

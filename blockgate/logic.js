@@ -55,7 +55,7 @@
       if (level < f.tier) continue;
       const rots = rotations(f.base);
       // On big later boards, fewer single squares so the board isn't confetti.
-      const w = f.base.length === 1 && level >= 20 ? f.w * 0.35 : f.w;
+      const w = f.base.length === 1 ? f.w * 0.4 : f.w;
       for (const s of rots) pool.push({ cells: s, weight: w / rots.length });
     }
     return pool;
@@ -149,15 +149,15 @@
   // therefore always works, so every level is solvable.
   function levelParams(level) {
     return {
-      // The board keeps growing past level 20 (up to 9 x 12) while the fill stays around two-thirds,
-      // so big levels are long and tangled without jamming so tight there's only one move left.
-      W: 5 + (level >= 6 ? 1 : 0) + (level >= 15 ? 1 : 0) + (level >= 30 ? 1 : 0) + (level >= 45 ? 1 : 0),
-      H: 6 + (level >= 4 ? 1 : 0) + (level >= 10 ? 1 : 0) + (level >= 20 ? 1 : 0) + (level >= 26 ? 1 : 0) + (level >= 36 ? 1 : 0) + (level >= 50 ? 1 : 0),
-      colors: Math.min(7, 2 + Math.floor((level + 1) / 3)),
-      fill: level <= 2 ? 0.36 : Math.min(0.66, 0.46 + level * 0.012),
+      // One fine-grained 9 x 12 board from level 1. Difficulty comes from packing in more pieces,
+      // a few walls and new shapes, with only a handful of gates, each taking many pieces.
+      W: 9,
+      H: 12,
+      colors: level < 5 ? 2 : level < 15 ? 3 : level < 30 ? 4 : 5,
+      fill: Math.min(0.66, 0.22 + level * 0.011),
       walls: level >= 8 ? Math.min(7, 1 + Math.floor((level - 8) / 6)) : 0,
-      maxGate: level >= 30 ? 5 : level >= 12 ? 4 : 3,
-      candidates: level <= 2 ? 1 : Math.min(12, 3 + level),
+      maxGate: level >= 25 ? 5 : level >= 10 ? 4 : 3,
+      candidates: level <= 2 ? 1 : Math.min(10, 3 + level),
     };
   }
 
