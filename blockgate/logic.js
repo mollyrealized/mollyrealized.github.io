@@ -241,6 +241,45 @@
     return best;
   }
 
+  // A board is solvable if blocks can be taken off one at a time until none are left.
+  // Removing a block only ever frees space, so taking off any free block first never hurts.
+  function solvable(board) {
+    const b = Object.assign({}, board, { blocks: board.blocks.map(x => Object.assign({}, x)) });
+    let left = b.blocks.length;
+    while (left) {
+      const next = b.blocks.find(x => !x.gone && canEscape(b, x));
+      if (!next) return false;
+      next.gone = true;
+      left--;
+    }
+    return true;
+  }
+
+  // Shrink each gate to the size of the largest block of its color (measured along the gate),
+  // sliding the smaller opening within the old one to a spot that keeps the level solvable.
+  // Returns false if some gate can't be shrunk that way.
+  function fitGates(board) {
+    for (const g of board.gates) {
+      const mine = board.blocks.filter(b => b.color === g.color);
+      if (!mine.length) continue;
+      const along = (g.side === 'top' || g.side === 'bottom') ? 'w' : 'h';
+      const need = Math.max(...mine.map(b => extent(b.cells)[along]));
+      if (need >= g.len) continue;
+      const orig = g.start, origLen = g.len;
+      const starts = [];
+      for (let s = orig; s <= orig + origLen - need; s++) starts.push(s);
+      const mid = orig + (origLen - need) / 2;
+      starts.sort((a, b) => Math.abs(a - mid) - Math.abs(b - mid));
+      let done = false;
+      for (const s of starts) {
+        g.start = s; g.len = need;
+        if (solvable(board)) { done = true; break; }
+      }
+      if (!done) { g.start = orig; g.len = origLen; return false; }
+    }
+    return true;
+  }
+
   function freeCount(board) {
     return board.blocks.filter(b => canEscape(board, b)).length;
   }
@@ -248,14 +287,17 @@
   function generateLevel(level) {
     const rng = mulberry32(level * 9973 + 1234567);
     const p = levelParams(level);
-    let best = null, bestScore = -Infinity;
-    for (let i = 0; i < p.candidates; i++) {
+    let best = null, bestScore = -Infinity, loose = null;
+    // Keep generating until at least one candidate has every gate fitted to its blocks.
+    for (let i = 0; i < p.candidates || (!best && i < p.candidates + 40); i++) {
       const b = generateCandidate(level, rng);
+      if (!fitGates(b)) { if (!loose) loose = b; continue; }
       const cells = b.blocks.reduce((s, x) => s + x.cells.length, 0);
       const spread = b.blocks.reduce((a, x) => a + gateDistance(b, x), 0) / Math.max(1, b.blocks.length);
       const score = cells - 3 * freeCount(b) + 2 * spread;
       if (score > bestScore) { best = b; bestScore = score; }
     }
+    if (!best) best = loose;
     // put the block list in a shuffled order so ids don't reveal the solution
     const order = best.blocks.map((_, i) => i);
     for (let i = order.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; }
@@ -263,7 +305,7 @@
     return best;
   }
 
-  const api = { generateLevel, levelParams, occupancy, fits, exitGate, canEscape, DIRS };
+  const api = { generateLevel, levelParams, occupancy, fits, exitGate, canEscape, solvable, DIRS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.BlockGate = api;
 })(this);
