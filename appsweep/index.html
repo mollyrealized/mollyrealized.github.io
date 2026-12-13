@@ -71,12 +71,9 @@
   <div class="stats"><span><b id="pos">0</b> of <b id="total">0</b></span><span><span class="r">✕ <b id="nRm">0</b></span> &nbsp; <span class="k">✓ <b id="nKp">0</b></span> &nbsp; <span class="u">↑ <b id="nIn">0</b></span></span></div>
   <div class="bar"><div id="barFill"></div></div>
   <main id="stage"></main>
-  <div class="hint">Left: delete from list · Right: keep · Up: install</div>
   <div class="controls">
-    <button class="rm" id="btnRm" aria-label="Remove">✕</button>
     <button class="undo" id="btnUndo" aria-label="Undo">↶</button>
     <button class="in" id="btnIn" aria-label="Install">↑</button>
-    <button class="kp" id="btnKp" aria-label="Keep">✓</button>
   </div>
 </section>
 
@@ -171,10 +168,6 @@
     c.innerHTML = '<div class="num"></div><div class="tag kp">KEEP</div><div class="tag rm">DELETE</div><div class="tag in">INSTALL</div><div class="name"></div><div class="prev"></div>';
     c.querySelector('.num').textContent = '#' + (idx + 1);
     c.querySelector('.name').textContent = list[idx];
-    if (!isNext && idx > 0) {
-      const d = decisions[idx - 1];
-      c.querySelector('.prev').textContent = 'Last: ' + list[idx - 1] + ' - ' + WORD[d];
-    }
     if (!isNext) attachDrag(c);
     return c;
   }
@@ -279,8 +272,6 @@
   }
 
   // ---------- wiring ----------
-  $('btnRm').onclick = () => decide('L');
-  $('btnKp').onclick = () => decide('R');
   $('btnIn').onclick = () => decide('U');
   document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => showResults(b.dataset.w, finishedView));
   $('btnUndo').onclick = undo;
