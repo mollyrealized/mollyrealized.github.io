@@ -20,7 +20,7 @@
   .menu-btn { background:none; border:1px solid var(--line); color:var(--fg); border-radius:10px; padding:8px 12px; font-size:15px; }
   .stats { padding:0 18px; color:var(--dim); font-size:14px; display:flex; justify-content:space-between; }
   .stats b { color:var(--fg); font-weight:600; }
-  .stats .r { color:var(--red); } .stats .k { color:var(--green); }
+  .stats .r { color:var(--red); } .stats .k { color:var(--green); } .stats .u { color:var(--blue); }
   .bar { margin:8px 18px 0; height:6px; background:var(--line); border-radius:3px; overflow:hidden; }
   .bar > div { height:100%; width:0; background:var(--blue); transition:width .2s; }
   main { flex:1; position:relative; display:flex; align-items:center; justify-content:center; padding:18px; min-height:0; }
@@ -33,11 +33,12 @@
   .card .tag { position:absolute; top:22px; font-size:20px; font-weight:800; letter-spacing:1px; padding:4px 12px; border-radius:8px; border:3px solid; opacity:0; }
   .card .tag.rm { right:18px; color:var(--red); border-color:var(--red); transform:rotate(12deg); }
   .card .tag.kp { left:18px; color:var(--green); border-color:var(--green); transform:rotate(-12deg); }
+  .card .tag.in { top:auto; bottom:44px; left:50%; transform:translateX(-50%); color:var(--blue); border-color:var(--blue); }
   .card .prev { position:absolute; bottom:16px; left:0; right:0; font-size:13px; color:var(--dim); }
-  .controls { display:flex; justify-content:center; align-items:center; gap:22px; padding:10px 18px 22px; }
-  .controls button { border:none; border-radius:50%; width:72px; height:72px; font-size:30px; color:#fff; display:flex; align-items:center; justify-content:center; }
-  .controls .rm { background:var(--red); } .controls .kp { background:var(--green); }
-  .controls .undo { width:54px; height:54px; font-size:22px; background:var(--line); color:var(--fg); }
+  .controls { display:flex; justify-content:center; align-items:center; gap:14px; padding:10px 18px 22px; }
+  .controls button { border:none; border-radius:50%; width:66px; height:66px; font-size:30px; color:#fff; display:flex; align-items:center; justify-content:center; }
+  .controls .rm { background:var(--red); } .controls .kp { background:var(--green); } .controls .in { background:var(--blue); }
+  .controls .undo { width:50px; height:50px; font-size:22px; background:var(--line); color:var(--fg); }
   .controls button:disabled { opacity:.35; }
   .hint { text-align:center; color:var(--dim); font-size:13px; padding-bottom:4px; }
   .screen { flex:1; display:flex; flex-direction:column; padding:10px 18px 22px; gap:12px; min-height:0; }
@@ -47,6 +48,9 @@
   .row { display:flex; gap:10px; flex-wrap:wrap; }
   .btn { flex:1; min-width:120px; background:var(--blue); color:#fff; border:none; border-radius:12px; padding:14px; font-size:16px; font-weight:600; }
   .btn.alt { background:var(--line); color:var(--fg); }
+  .tabs { display:flex; gap:8px; }
+  .tabs button { flex:1; background:var(--line); color:var(--fg); border:none; border-radius:10px; padding:10px 6px; font-size:14px; font-weight:600; }
+  .tabs button.on.rm { background:var(--red); } .tabs button.on.kp { background:var(--green); color:#0b2016; } .tabs button.on.in { background:var(--blue); }
   .btn.warn { background:transparent; color:var(--red); border:1px solid var(--red); }
   .sheet { position:fixed; inset:0; background:rgba(0,0,0,.55); display:none; align-items:flex-end; z-index:10; }
   .sheet.open { display:flex; }
@@ -64,13 +68,14 @@
 
 <!-- Sorting screen -->
 <section id="sortView" class="hidden" style="flex:1;display:flex;flex-direction:column;min-height:0">
-  <div class="stats"><span><b id="pos">0</b> of <b id="total">0</b></span><span><span class="r">✕ <b id="nRm">0</b></span> &nbsp; <span class="k">✓ <b id="nKp">0</b></span></span></div>
+  <div class="stats"><span><b id="pos">0</b> of <b id="total">0</b></span><span><span class="r">✕ <b id="nRm">0</b></span> &nbsp; <span class="k">✓ <b id="nKp">0</b></span> &nbsp; <span class="u">↑ <b id="nIn">0</b></span></span></div>
   <div class="bar"><div id="barFill"></div></div>
   <main id="stage"></main>
-  <div class="hint">Swipe left to remove · right to keep</div>
+  <div class="hint">Left: delete from list · Right: keep · Up: install</div>
   <div class="controls">
     <button class="rm" id="btnRm" aria-label="Remove">✕</button>
     <button class="undo" id="btnUndo" aria-label="Undo">↶</button>
+    <button class="in" id="btnIn" aria-label="Install">↑</button>
     <button class="kp" id="btnKp" aria-label="Keep">✓</button>
   </div>
 </section>
@@ -78,6 +83,7 @@
 <!-- Results screen -->
 <section id="doneView" class="screen hidden">
   <h2 id="doneTitle">All done</h2>
+  <div class="tabs"><button class="rm" data-w="rm">Delete</button><button class="kp" data-w="kp">Keep</button><button class="in" data-w="in">Install</button></div>
   <p id="doneSub"></p>
   <textarea id="doneList" readonly></textarea>
   <div class="row">
@@ -99,8 +105,7 @@
 
 <div class="sheet" id="sheet">
   <div class="panel">
-    <button class="btn" id="mShow">Show removal list so far</button>
-    <button class="btn alt" id="mKept">Show keep list so far</button>
+    <button class="btn" id="mShow">Show my lists so far</button>
     <button class="btn alt" id="mNew">Load a different list</button>
     <button class="btn warn" id="mReset">Start over with this list</button>
     <button class="btn alt" id="mClose">Close</button>
@@ -119,9 +124,10 @@
   };
 
   let list = [];        // app names, alphabetical
-  let decisions = [];   // 'L' (remove) or 'R' (keep), same order as list
+  let decisions = [];   // 'L' (delete from list), 'R' (keep), 'U' (install); same order as list
   let showing = 'rm';   // which list the results screen shows
 
+  const WORD = { L: 'deleted', R: 'kept', U: 'install' };
   const sortNames = a => a.slice().sort((x, y) => x.localeCompare(y, undefined, { sensitivity: 'base' }));
   const save = () => store.set(STATE_KEY, { decisions });
 
@@ -149,6 +155,7 @@
     $('total').textContent = list.length;
     $('nRm').textContent = decisions.filter(d => d === 'L').length;
     $('nKp').textContent = decisions.filter(d => d === 'R').length;
+    $('nIn').textContent = decisions.filter(d => d === 'U').length;
     $('barFill').style.width = (list.length ? (i / list.length) * 100 : 0) + '%';
     $('btnUndo').disabled = i === 0;
     if (i >= list.length) { showResults('rm', true); return; }
@@ -161,12 +168,12 @@
   function makeCard(idx, isNext) {
     const c = document.createElement('div');
     c.className = 'card' + (isNext ? ' next' : '');
-    c.innerHTML = '<div class="num"></div><div class="tag kp">KEEP</div><div class="tag rm">REMOVE</div><div class="name"></div><div class="prev"></div>';
+    c.innerHTML = '<div class="num"></div><div class="tag kp">KEEP</div><div class="tag rm">DELETE</div><div class="tag in">INSTALL</div><div class="name"></div><div class="prev"></div>';
     c.querySelector('.num').textContent = '#' + (idx + 1);
     c.querySelector('.name').textContent = list[idx];
     if (!isNext && idx > 0) {
       const d = decisions[idx - 1];
-      c.querySelector('.prev').textContent = 'Last: ' + list[idx - 1] + (d === 'L' ? ' — removed' : ' — kept');
+      c.querySelector('.prev').textContent = 'Last: ' + list[idx - 1] + ' - ' + WORD[d];
     }
     if (!isNext) attachDrag(c);
     return c;
@@ -174,7 +181,8 @@
 
   function attachDrag(card) {
     let startX = 0, startY = 0, dx = 0, dy = 0, active = false;
-    const rm = card.querySelector('.tag.rm'), kp = card.querySelector('.tag.kp');
+    const rm = card.querySelector('.tag.rm'), kp = card.querySelector('.tag.kp'), up = card.querySelector('.tag.in');
+    const upward = () => dy < 0 && Math.abs(dy) > Math.abs(dx);
     card.addEventListener('pointerdown', e => {
       active = true; startX = e.clientX; startY = e.clientY; dx = dy = 0;
       card.setPointerCapture(e.pointerId); card.style.transition = 'none';
@@ -182,18 +190,20 @@
     card.addEventListener('pointermove', e => {
       if (!active) return;
       dx = e.clientX - startX; dy = e.clientY - startY;
-      card.style.transform = `translate(${dx}px, ${dy * 0.25}px) rotate(${dx / 18}deg)`;
-      const p = Math.min(Math.abs(dx) / 110, 1);
-      rm.style.opacity = dx < 0 ? p : 0; kp.style.opacity = dx > 0 ? p : 0;
+      const isUp = upward();
+      card.style.transform = isUp ? `translate(${dx * 0.25}px, ${dy}px)` : `translate(${dx}px, ${dy * 0.25}px) rotate(${dx / 18}deg)`;
+      const p = Math.min(Math.abs(dx) / 110, 1), q = Math.min(Math.abs(dy) / 110, 1);
+      rm.style.opacity = !isUp && dx < 0 ? p : 0; kp.style.opacity = !isUp && dx > 0 ? p : 0; up.style.opacity = isUp ? q : 0;
     });
     const end = () => {
       if (!active) return; active = false;
       const limit = Math.min(110, window.innerWidth * 0.25);
-      if (dx < -limit) fling(card, 'L');
+      if (upward() && dy < -limit) fling(card, 'U');
+      else if (!upward() && dx < -limit) fling(card, 'L');
       else if (dx > limit) fling(card, 'R');
       else {
         card.style.transition = 'transform .2s'; card.style.transform = '';
-        rm.style.opacity = kp.style.opacity = 0;
+        rm.style.opacity = kp.style.opacity = up.style.opacity = 0;
       }
     };
     card.addEventListener('pointerup', end);
@@ -205,7 +215,7 @@
     dragging = true;
     const w = window.innerWidth;
     card.style.transition = 'transform .22s ease-in, opacity .22s';
-    card.style.transform = `translate(${dir === 'L' ? -w * 1.2 : w * 1.2}px, 0) rotate(${dir === 'L' ? -20 : 20}deg)`;
+    card.style.transform = dir === 'U' ? `translate(0, ${-window.innerHeight}px)` : `translate(${dir === 'L' ? -w * 1.2 : w * 1.2}px, 0) rotate(${dir === 'L' ? -20 : 20}deg)`;
     card.style.opacity = '0';
     if (navigator.vibrate) { try { navigator.vibrate(12); } catch (e) {} }
     setTimeout(() => { decisions.push(dir); save(); dragging = null; render(); }, 200);
@@ -215,7 +225,7 @@
     if (decisions.length >= list.length) return;
     const card = $('stage').querySelector('.card:not(.next)');
     if (card) {
-      card.querySelector(dir === 'L' ? '.tag.rm' : '.tag.kp').style.opacity = 1;
+      card.querySelector(dir === 'L' ? '.tag.rm' : dir === 'U' ? '.tag.in' : '.tag.kp').style.opacity = 1;
       fling(card, dir);
     }
   }
@@ -228,14 +238,15 @@
   }
 
   // ---------- results ----------
+  let finishedView = false;
   function showResults(which, finished) {
-    showing = which;
-    const want = which === 'rm' ? 'L' : 'R';
+    showing = which; finishedView = finished;
+    const want = { rm: 'L', kp: 'R', in: 'U' }[which];
+    const label = { rm: 'to delete from the list', kp: 'to keep', in: 'to install' }[which];
     const names = list.filter((n, i) => decisions[i] === want);
-    $('doneTitle').textContent = finished ? 'All done' : (which === 'rm' ? 'Removal list so far' : 'Keep list so far');
-    $('doneSub').textContent = which === 'rm'
-      ? `${names.length} app${names.length === 1 ? '' : 's'} swiped left to remove` + (finished ? ` out of ${list.length}.` : ` (${decisions.length} of ${list.length} sorted).`)
-      : `${names.length} app${names.length === 1 ? '' : 's'} swiped right to keep (${decisions.length} of ${list.length} sorted).`;
+    document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.w === which));
+    $('doneTitle').textContent = finished ? 'All done' : 'Your lists so far';
+    $('doneSub').textContent = `${names.length} app${names.length === 1 ? '' : 's'} ${label}` + (finished ? ` out of ${list.length}.` : ` (${decisions.length} of ${list.length} sorted).`);
     $('doneList').value = names.join('\n');
     $('btnBack').textContent = finished ? 'Review the last one again' : 'Back to sorting';
     show('doneView');
@@ -248,7 +259,7 @@
   }
   async function shareList() {
     const text = $('doneList').value;
-    if (navigator.share) { try { await navigator.share({ title: 'AppSweep list', text }); } catch (e) {} }
+    if (navigator.share) { try { await navigator.share({ title: 'AppSweep ' + { rm: 'delete', kp: 'keep', in: 'install' }[showing] + ' list', text }); } catch (e) {} }
     else copyList();
   }
 
@@ -270,6 +281,8 @@
   // ---------- wiring ----------
   $('btnRm').onclick = () => decide('L');
   $('btnKp').onclick = () => decide('R');
+  $('btnIn').onclick = () => decide('U');
+  document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => showResults(b.dataset.w, finishedView));
   $('btnUndo').onclick = undo;
   $('btnCopy').onclick = copyList;
   $('btnShare').onclick = shareList;
@@ -288,7 +301,6 @@
   $('mClose').onclick = closeSheet;
   sheet.addEventListener('click', e => { if (e.target === sheet) closeSheet(); });
   $('mShow').onclick = () => { closeSheet(); if (list.length) showResults('rm', decisions.length >= list.length); };
-  $('mKept').onclick = () => { closeSheet(); if (list.length) showResults('kp', false); };
   $('mNew').onclick = () => { closeSheet(); $('pasteBox').value = ''; show('loadView'); };
   let resetArmed = false;
   $('mReset').onclick = () => {
@@ -300,6 +312,7 @@
     if ($('sortView').classList.contains('hidden')) return;
     if (e.key === 'ArrowLeft') decide('L');
     else if (e.key === 'ArrowRight') decide('R');
+    else if (e.key === 'ArrowUp') decide('U');
     else if (e.key === 'Backspace' || (e.key === 'z' && (e.ctrlKey || e.metaKey))) undo();
   });
 

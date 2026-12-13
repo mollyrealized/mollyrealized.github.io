@@ -1,7 +1,7 @@
 {
   "name": "AppSweep",
   "short_name": "AppSweep",
-  "description": "Swipe through a list of app names: left to remove, right to keep.",
+  "description": "Swipe through a list of app names: left to delete, right to keep, up to install.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
