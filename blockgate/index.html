@@ -147,7 +147,11 @@
       const [x, y] = k.split(',').map(Number);
       const w = document.createElement('div');
       w.className = 'wall';
-      Object.assign(w.style, { left: x * cs + 2 + 'px', top: y * cs + 2 + 'px', width: cs - 4 + 'px', height: cs - 4 + 'px' });
+      // Wall cells that touch reach into each other, so a run of walls reads as one solid piece.
+      const has = (a, b) => board.walls.has(a + ',' + b);
+      const l = has(x - 1, y) ? 0 : 2, r = has(x + 1, y) ? 0 : 2, t = has(x, y - 1) ? 0 : 2, bt = has(x, y + 1) ? 0 : 2;
+      Object.assign(w.style, { left: x * cs + l + 'px', top: y * cs + t + 'px', width: cs - l - r + 'px', height: cs - t - bt + 'px',
+        borderRadius: `${t && l ? 6 : 0}px ${t && r ? 6 : 0}px ${bt && r ? 6 : 0}px ${bt && l ? 6 : 0}px` });
       grid.appendChild(w);
     }
     blockEls = board.blocks.map(b => {

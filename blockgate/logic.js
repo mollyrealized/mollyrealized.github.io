@@ -155,7 +155,12 @@
       H: 12,
       colors: level < 5 ? 2 : level < 15 ? 3 : level < 30 ? 4 : 5,
       fill: Math.min(0.66, 0.22 + level * 0.011),
-      walls: level >= 8 ? Math.min(7, 1 + Math.floor((level - 8) / 6)) : 0,
+      // Wall cells are spent on connected structures (bars, L shapes, peninsulas off the edge,
+      // corner notches) so walls shape the board instead of sitting around as lone squares.
+      wallCells: level < 4 ? 0 : Math.min(20, 3 + Math.floor((level - 4) * 0.6)),
+      // After building, blocks are slid around at random (biased toward fewer free blocks),
+      // so solving means moving pieces out of each other's way, not just picking any free one.
+      scramble: level < 3 ? 0 : Math.min(450, 2 * level * level),
       maxGate: level >= 25 ? 5 : level >= 10 ? 4 : 3,
       candidates: level <= 2 ? 1 : Math.min(10, 3 + level),
     };
@@ -178,14 +183,117 @@
     return gates;
   }
 
+  // ---------- walls ----------
+  // Cells just inside each gate are kept clear so no wall ever plugs an exit.
+  function gateApproach(board) {
+    const no = new Set();
+    for (const g of board.gates) {
+      for (let i = g.start; i < g.start + g.len; i++) {
+        for (let d = 0; d < 2; d++) {
+          const [x, y] = g.side === 'top' ? [i, d] : g.side === 'bottom' ? [i, board.H - 1 - d]
+            : g.side === 'left' ? [d, i] : [board.W - 1 - d, i];
+          no.add(x + ',' + y);
+        }
+      }
+    }
+    return no;
+  }
+  // Every open cell must still connect to every other one.
+  function openConnected(board, walls) {
+    let start = null, open = 0;
+    for (let y = 0; y < board.H; y++) for (let x = 0; x < board.W; x++) {
+      if (!walls.has(x + ',' + y)) { open++; if (!start) start = [x, y]; }
+    }
+    if (!start) return false;
+    const seen = new Set([start[0] + ',' + start[1]]);
+    const stack = [start];
+    while (stack.length) {
+      const [x, y] = stack.pop();
+      for (const [dx, dy] of Object.values(DIRS)) {
+        const nx = x + dx, ny = y + dy, k = nx + ',' + ny;
+        if (nx < 0 || ny < 0 || nx >= board.W || ny >= board.H || seen.has(k) || walls.has(k)) continue;
+        seen.add(k); stack.push([nx, ny]);
+      }
+    }
+    return seen.size === open;
+  }
+  function wallShape(rng, board) {
+    const W = board.W, H = board.H, cells = [];
+    const run = (x, y, dx, dy, n) => { for (let i = 0; i < n; i++) cells.push([x + dx * i, y + dy * i]); };
+    const kind = pick(rng, ['peninsula', 'peninsula', 'bar', 'ell', 'ell', 'notch']);
+    if (kind === 'peninsula') {
+      // a wall sticking straight in from one edge
+      const side = pick(rng, ['top', 'bottom', 'left', 'right']);
+      const n = randInt(rng, 2, 5);
+      if (side === 'top') run(randInt(rng, 1, W - 2), 0, 0, 1, n);
+      else if (side === 'bottom') run(randInt(rng, 1, W - 2), H - 1, 0, -1, n);
+      else if (side === 'left') run(0, randInt(rng, 1, H - 2), 1, 0, n);
+      else run(W - 1, randInt(rng, 1, H - 2), -1, 0, n);
+    } else if (kind === 'bar') {
+      const n = randInt(rng, 2, 4);
+      if (rng() < 0.5) run(randInt(rng, 1, W - 1 - n), randInt(rng, 1, H - 2), 1, 0, n);
+      else run(randInt(rng, 1, W - 2), randInt(rng, 1, H - 1 - n), 0, 1, n);
+    } else if (kind === 'ell') {
+      const a = randInt(rng, 2, 3), b = randInt(rng, 2, 3);
+      const x = randInt(rng, 1, W - 2), y = randInt(rng, 1, H - 2);
+      const sx = rng() < 0.5 ? 1 : -1, sy = rng() < 0.5 ? 1 : -1;
+      run(x, y, sx, 0, a);
+      run(x, y + sy, 0, sy, b - 1);
+    } else {
+      // a corner cut out of the board, so it stops being a plain rectangle
+      const w = randInt(rng, 1, 2), h = randInt(rng, 1, 3);
+      const right = rng() < 0.5, bottom = rng() < 0.5;
+      for (let i = 0; i < w; i++) for (let j = 0; j < h; j++)
+        cells.push([right ? W - 1 - i : i, bottom ? H - 1 - j : j]);
+    }
+    return cells;
+  }
+  function makeWalls(rng, board, budget) {
+    const no = gateApproach(board);
+    for (let tries = 0; tries < 80 && board.walls.size < budget; tries++) {
+      const cells = wallShape(rng, board);
+      const keys = cells.map(([x, y]) => x + ',' + y);
+      if (board.walls.size + keys.length > budget + 1) continue;
+      if (cells.some(([x, y]) => x < 0 || y < 0 || x >= board.W || y >= board.H)) continue;
+      if (keys.some(k => no.has(k) || board.walls.has(k))) continue;
+      const next = new Set([...board.walls, ...keys]);
+      if (!openConnected(board, next)) continue;
+      board.walls = next;
+    }
+  }
+
+  // ---------- scramble ----------
+  // Slide blocks one cell at a time. Every slide can be undone, so any position reached
+  // this way can be solved by undoing the slides and then taking blocks off.
+  // The walk leans toward positions where few blocks can leave right away; the
+  // position with the fewest free blocks seen along the way is kept.
+  function scramble(board, rng, steps) {
+    if (!steps) return;
+    const live = board.blocks.filter(b => !b.gone);
+    if (!live.length) return;
+    const dirs = Object.values(DIRS);
+    let fc = freeCount(board);
+    let best = live.map(b => [b.x, b.y]), bestFc = fc;
+    for (let s = 0; s < steps; s++) {
+      const b = pick(rng, live);
+      const [dx, dy] = pick(rng, dirs);
+      const occ = occupancy(board, b.id);
+      if (!fits(board, occ, b.cells, b.x + dx, b.y + dy)) continue;
+      b.x += dx; b.y += dy;
+      const nfc = freeCount(board);
+      if (nfc <= fc || rng() < 0.25) {
+        fc = nfc;
+        if (fc <= bestFc) { bestFc = fc; best = live.map(v => [v.x, v.y]); }
+      } else { b.x -= dx; b.y -= dy; }
+    }
+    live.forEach((b, i) => { b.x = best[i][0]; b.y = best[i][1]; });
+  }
+
   function generateCandidate(level, rng) {
     const p = levelParams(level);
     const board = { W: p.W, H: p.H, walls: new Set(), gates: makeGates(rng, p), blocks: [] };
     const colorsWithGates = [...new Set(board.gates.map(g => g.color))];
-    for (let i = 0; i < p.walls; i++) {
-      const x = randInt(rng, 1, p.W - 2), y = randInt(rng, 1, p.H - 2);
-      board.walls.add(x + ',' + y);
-    }
+    makeWalls(rng, board, p.wallCells);
     const pool = shapePool(level);
     const free = p.W * p.H - board.walls.size;
     let filled = 0, id = 0;
@@ -302,10 +410,12 @@
     const order = best.blocks.map((_, i) => i);
     for (let i = order.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; }
     best.blocks = order.map((i, n) => Object.assign({}, best.blocks[i], { id: n }));
+    // Shuffle only the chosen board, so the extra work happens once per level.
+    scramble(best, rng, p.scramble);
     return best;
   }
 
-  const api = { generateLevel, levelParams, occupancy, fits, exitGate, canEscape, solvable, DIRS };
+  const api = { generateLevel, levelParams, occupancy, fits, exitGate, canEscape, solvable, freeCount, DIRS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.BlockGate = api;
 })(this);
