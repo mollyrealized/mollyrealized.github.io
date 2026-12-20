@@ -40,7 +40,9 @@
   .gate.bottom::after { border-top-color: rgba(255,255,255,.85); border-bottom-width: 0; }
   .gate.left::after { border-right-color: rgba(255,255,255,.85); border-left-width: 0; }
   .gate.right::after { border-left-color: rgba(255,255,255,.85); border-right-width: 0; }
-  .wall { position: absolute; background: repeating-linear-gradient(45deg, #3a3a3a 0 6px, #262626 6px 12px); border-radius: 6px; }
+  .wall { position: absolute; border-radius: 6px; background-color: #262626; background-size: 17px 17px;
+    /* one seamless stripe tile; each wall cell shifts it by its own position so stripes line up across cells */
+    background-image: linear-gradient(45deg, #3a3a3a 25%, #262626 25%, #262626 50%, #3a3a3a 50%, #3a3a3a 75%, #262626 75%); }
   .block { position: absolute; left: 0; top: 0; transition: transform 70ms linear, opacity 220ms; will-change: transform; cursor: grab; }
   .block.drag { z-index: 5; filter: brightness(1.12) drop-shadow(0 4px 6px rgba(0,0,0,.45)); }
   .block.leaving { transition: transform 260ms ease-in, opacity 260ms ease-in; opacity: 0; pointer-events: none; }
@@ -64,7 +66,7 @@
   </span>
 </header>
 <main><div id="frame"><div id="grid"></div></div></main>
-<div id="ver" style="color:var(--muted);opacity:.5;font-size:.75rem;padding:8px 0 10px">build 21</div>
+<div id="ver" style="color:var(--muted);opacity:.5;font-size:.75rem;padding:8px 0 10px">build 22</div>
 
 <script src="logic.js"></script>
 <script>
@@ -154,7 +156,8 @@
       const has = (a, b) => board.walls.has(a + ',' + b);
       const l = has(x - 1, y) ? 0 : 2, r = has(x + 1, y) ? 0 : 2, t = has(x, y - 1) ? 0 : 2, bt = has(x, y + 1) ? 0 : 2;
       Object.assign(w.style, { left: x * cs + l + 'px', top: y * cs + t + 'px', width: cs - l - r + 'px', height: cs - t - bt + 'px',
-        borderRadius: `${t && l ? 6 : 0}px ${t && r ? 6 : 0}px ${bt && r ? 6 : 0}px ${bt && l ? 6 : 0}px` });
+        borderRadius: `${t && l ? 6 : 0}px ${t && r ? 6 : 0}px ${bt && r ? 6 : 0}px ${bt && l ? 6 : 0}px`,
+        backgroundPosition: `${-(x * cs + l)}px ${-(y * cs + t)}px` });
       grid.appendChild(w);
     }
     blockEls = board.blocks.map(b => {
