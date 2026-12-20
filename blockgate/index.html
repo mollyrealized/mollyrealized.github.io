@@ -58,10 +58,13 @@
 <body>
 <header>
   <span id="lvlLabel" class="lvl">1</span>
-  <button id="restart" aria-label="Restart level">⟲</button>
+  <span style="display:flex;gap:8px">
+    <button id="jump" aria-label="Go to level">#</button>
+    <button id="restart" aria-label="Restart level">⟲</button>
+  </span>
 </header>
 <main><div id="frame"><div id="grid"></div></div></main>
-<div id="ver" style="color:var(--muted);opacity:.5;font-size:.75rem;padding:8px 0 10px">build 20</div>
+<div id="ver" style="color:var(--muted);opacity:.5;font-size:.75rem;padding:8px 0 10px">build 21</div>
 
 <script src="logic.js"></script>
 <script>
@@ -350,6 +353,16 @@
   }
 
   $('restart').onclick = () => load(level, true);
+  // Set your level directly (for example after progress was lost). This replaces the saved
+  // level, so the chosen level becomes where you are from now on.
+  $('jump').onclick = () => {
+    const ans = window.prompt('Go to level:', String(level));
+    if (ans === null) return;
+    const n = parseInt(ans.trim(), 10);
+    if (!Number.isFinite(n) || n < 1) { window.alert('Please enter a whole number of 1 or more.'); return; }
+    prog.unlocked = n; prog.current = n; save();
+    load(n);
+  };
   let rt;
   window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { if (!drag && board) { layout(); } }, 150); });
 
