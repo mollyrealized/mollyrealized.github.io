@@ -149,6 +149,9 @@
       H: 12,
       colors: level < 5 ? 2 : level < 15 ? 3 : level < 30 ? 4 : 5,
       fill: Math.min(0.87, fill),
+      // Once the board is built, leftover gaps are packed with 1x1 squares, as the pro games
+      // do. Up to this share of the open cells is added on top, ramping in from level 6 to 30.
+      topUp: level < 6 ? 0 : 0.08 * Math.min(1, (level - 5) / 25),
       // Wall cells are spent on connected structures (bars, L shapes, peninsulas off the edge,
       // corner notches) so walls shape the board instead of sitting around as lone squares.
       wallCells: level < 4 ? 0 : Math.min(20, 3 + Math.floor((level - 4) * 0.6)),
@@ -487,6 +490,114 @@
     return b.blocks.every(x => x.gone);
   }
 
+  // ---------- packing gaps with squares ----------
+  // A 1x1 square can be dropped into an empty cell of the finished board if the stored
+  // solution still works with it there: play the solution, take the square off the first
+  // moment it can leave, and make sure no move before that needs its cell. Returns the step
+  // at which the square leaves, or -1 if the cell won't do.
+  function squareFits(board, sol, sx, sy, color) {
+    const occ = occupancy(board);
+    const key = sx + ',' + sy;
+    if (occ.has(key)) return -1;
+    const gates = board.gates.filter(g => g.color === color);
+    if (!gates.length) return -1;
+    const pos = board.blocks.map(b => [b.x, b.y]);
+    const cellsOf = (i, x, y) => board.blocks[i].cells.map(([cx, cy]) => (x + cx) + ',' + (y + cy));
+    // can a square at (sx,sy) reach a cell on the edge inside one of its color's gates?
+    function out() {
+      const seen = new Set([key]);
+      const stack = [[sx, sy]];
+      while (stack.length) {
+        const [x, y] = stack.pop();
+        for (const g of gates) {
+          const along = (g.side === 'top' || g.side === 'bottom') ? x : y;
+          const atEdge = g.side === 'top' ? y === 0 : g.side === 'bottom' ? y === board.H - 1
+            : g.side === 'left' ? x === 0 : x === board.W - 1;
+          if (atEdge && along >= g.start && along < g.start + g.len) return true;
+        }
+        for (const [dx, dy] of Object.values(DIRS)) {
+          const nx = x + dx, ny = y + dy, k = nx + ',' + ny;
+          if (nx < 0 || ny < 0 || nx >= board.W || ny >= board.H || seen.has(k) || occ.has(k)) continue;
+          seen.add(k); stack.push([nx, ny]);
+        }
+      }
+      return false;
+    }
+    for (let i = 0; i < sol.length; i++) {
+      if (out()) return i;
+      const st = sol[i];
+      if (st[0] === 'exit') {
+        const id = st[1];
+        // the block's way out must not run through the square's cell
+        if (!exitAvoiding(board, occ, id, pos[id][0], pos[id][1], key)) return -1;
+        for (const k of cellsOf(id, pos[id][0], pos[id][1])) occ.delete(k);
+      } else {
+        const id = st[0];
+        for (const k of cellsOf(id, pos[id][0], pos[id][1])) occ.delete(k);
+        pos[id][0] += st[1]; pos[id][1] += st[2];
+        const now = cellsOf(id, pos[id][0], pos[id][1]);
+        if (now.includes(key)) return -1;
+        for (const k of now) occ.set(k, id);
+      }
+    }
+    return out() ? sol.length : -1;
+  }
+
+  // canEscape for block `id` at (x,y) using an occupancy map, with cell `blocked` also taken.
+  function exitAvoiding(board, occ, id, x0, y0, blocked) {
+    const b = board.blocks[id];
+    const own = new Map();
+    for (const [k, v] of occ) if (v !== id) own.set(k, v);
+    own.set(blocked, -2);
+    const tmp = Object.assign({}, b, { x: x0, y: y0 });
+    const seen = new Set([x0 + ',' + y0]);
+    const queue = [[x0, y0]];
+    while (queue.length) {
+      const [x, y] = queue.shift();
+      for (const side of ['top', 'bottom', 'left', 'right']) {
+        if (exitGate(board, own, tmp, x, y, side)) return true;
+      }
+      for (const [dx, dy] of Object.values(DIRS)) {
+        const nx = x + dx, ny = y + dy, k = nx + ',' + ny;
+        if (seen.has(k) || !fits(board, own, b.cells, nx, ny)) continue;
+        seen.add(k); queue.push([nx, ny]);
+      }
+    }
+    return false;
+  }
+
+  // Fill gaps with squares until `count` are placed or no gap works. Of the cells that work,
+  // the one whose square has to wait longest before it can leave is used first, so the
+  // squares end up locked in rather than lying loose by a gate.
+  function packSquares(board, sol, rng, count) {
+    for (let n = 0; n < count; n++) {
+      const counts = {};
+      for (const b of board.blocks) if (b.cells.length === 1) counts[b.color] = (counts[b.color] || 0) + 1;
+      const colors = [...new Set(board.gates.map(g => g.color))]
+        .sort((a, c) => (counts[a] || 0) - (counts[c] || 0) || rng() - 0.5);
+      const occ = occupancy(board);
+      const empty = [];
+      for (let y = 0; y < board.H; y++) for (let x = 0; x < board.W; x++) if (!occ.has(x + ',' + y)) empty.push([x, y]);
+      if (empty.length <= 3) return sol; // always leave a little room to move
+      let best = null;
+      // colors with the fewest squares get first pick; any color will do if those can't fit
+      for (const color of colors) {
+        for (const [x, y] of empty) {
+          const at = squareFits(board, sol, x, y, color);
+          if (at < 0) continue;
+          const score = at + rng();
+          if (!best || score > best.score) best = { x, y, color, at, score };
+        }
+        if (best && best.at > 0) break;
+      }
+      if (!best) return sol;
+      const id = board.blocks.length;
+      board.blocks.push({ id, color: best.color, cells: [[0, 0]], x: best.x, y: best.y, gone: false });
+      sol = sol.slice(0, best.at).concat([['exit', id]], sol.slice(best.at));
+    }
+    return sol;
+  }
+
   function freeCount(board) {
     return board.blocks.filter(b => !b.gone && canEscape(board, b)).length;
   }
@@ -508,7 +619,13 @@
     }
     // Shuffle only the chosen board, so the extra work happens once per level.
     shuffle(best, rng, p.scramble, best.log, 'lock');
-    const sol = solutionFromLog(best.log);
+    let sol = solutionFromLog(best.log);
+    if (p.topUp) {
+      const open = best.W * best.H - best.walls.size;
+      const used = best.blocks.reduce((a, x) => a + x.cells.length, 0);
+      const want = Math.min(Math.round(open * 0.95), Math.round(open * (p.fill + p.topUp))) - used;
+      if (want > 0) sol = packSquares(best, sol, rng, want);
+    }
     // put the block list in a shuffled order so ids don't reveal the solution
     const order = best.blocks.map((_, i) => i);
     for (let i = order.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; }
