@@ -49,17 +49,6 @@
     { tier: 9, w: 2, base: [[0, 0], [1, 0], [2, 0], [1, 1]] },
     { tier: 12, w: 2, base: [[0, 0], [1, 0], [1, 1], [2, 1]] },
   ];
-  function shapePool(level) {
-    const pool = [];
-    for (const f of FAMILIES) {
-      if (level < f.tier) continue;
-      const rots = rotations(f.base);
-      // On big later boards, fewer single squares so the board isn't confetti.
-      const w = f.base.length === 1 ? f.w * 0.4 : f.w;
-      for (const s of rots) pool.push({ cells: s, weight: w / rots.length });
-    }
-    return pool;
-  }
   function pickWeighted(rng, pool) {
     const total = pool.reduce((s, p) => s + p.weight, 0);
     let r = rng() * total;
@@ -144,25 +133,31 @@
   }
 
   // ---------- level generator ----------
-  // Blocks are placed in reverse solving order: each new block must be able to escape
-  // with every earlier-placed block still on the board. Removing them newest-first
-  // therefore always works, so every level is solvable.
+  // Levels are built by playing the game backwards from an empty board. Each step is either
+  //  - add a block that could leave right now (the reverse of taking it off), or
+  //  - slide a block one cell (the reverse of sliding it back).
+  // Every step is recorded, so running the record backwards is a full solution: every level
+  // is solvable by construction, and the stored solution is replayed in the tests to prove it.
+  // Because blocks are slid around between additions, the board can be packed far tighter
+  // than if every block had to be able to leave from where it was first put.
   function levelParams(level) {
+    // Share of the open (non-wall) cells covered by blocks. It climbs quickly and levels off
+    // near 87%, so after the first few dozen levels there is very little spare room.
+    const fill = 0.30 + 0.57 * (1 - Math.exp(-(level - 1) / 20));
     return {
-      // One fine-grained 9 x 12 board from level 1. Difficulty comes from packing in more pieces,
-      // a few walls and new shapes, with only a handful of gates, each taking many pieces.
       W: 9,
       H: 12,
       colors: level < 5 ? 2 : level < 15 ? 3 : level < 30 ? 4 : 5,
-      fill: Math.min(0.66, 0.22 + level * 0.011),
+      fill: Math.min(0.87, fill),
       // Wall cells are spent on connected structures (bars, L shapes, peninsulas off the edge,
       // corner notches) so walls shape the board instead of sitting around as lone squares.
       wallCells: level < 4 ? 0 : Math.min(20, 3 + Math.floor((level - 4) * 0.6)),
-      // After building, blocks are slid around at random (biased toward fewer free blocks),
-      // so solving means moving pieces out of each other's way, not just picking any free one.
-      scramble: level < 3 ? 0 : Math.min(450, 2 * level * level),
-      maxGate: level >= 25 ? 5 : level >= 10 ? 4 : 3,
-      candidates: level <= 2 ? 1 : Math.min(10, 3 + level),
+      // Random slides made after the board is full, leaning toward positions where few blocks
+      // can leave right away, so solving means moving pieces out of each other's way.
+      scramble: level < 3 ? 0 : Math.min(600, 2 * level * level),
+      // Gates are 2 or 3 cells wide (no block is wider than 3).
+      maxGate: level < 6 ? 2 : 3,
+      candidates: level <= 2 ? 1 : Math.min(4, 2 + Math.floor(level / 4)),
     };
   }
 
@@ -172,9 +167,10 @@
     for (let c = 0; c < p.colors; c++) {
       for (let tries = 0; tries < 60; tries++) {
         const side = pick(rng, ['top', 'bottom', 'left', 'right']);
-        const len = randInt(rng, 2, Math.min(p.maxGate, sideLen(side) - 1));
+        const len = randInt(rng, 2, p.maxGate);
         const start = randInt(rng, 0, sideLen(side) - len);
-        const clash = gates.some(g => g.side === side && start < g.start + g.len + 0 && g.start < start + len);
+        // keep at least one cell of wall between gates on the same side
+        const clash = gates.some(g => g.side === side && start < g.start + g.len + 1 && g.start < start + len + 1);
         if (clash) continue;
         gates.push({ side, start, len, color: c });
         break;
@@ -262,75 +258,173 @@
     }
   }
 
-  // ---------- scramble ----------
-  // Slide blocks one cell at a time. Every slide can be undone, so any position reached
-  // this way can be solved by undoing the slides and then taking blocks off.
-  // The walk leans toward positions where few blocks can leave right away; the
-  // position with the fewest free blocks seen along the way is kept.
-  function scramble(board, rng, steps) {
-    if (!steps) return;
+  // ---------- building ----------
+  // Every change to the board while building goes through these two helpers, which log it.
+  function slideBlock(board, b, dx, dy, log) {
+    b.x += dx; b.y += dy;
+    log.push([b.id, dx, dy]);
+  }
+  // Does the block cover any of the two rows of cells just inside another color's gate?
+  function inMouth(board, b) {
+    if (!board.mouths) {
+      board.mouths = board.gates.map(g => ({ color: g.color, cells: gateApproach({ W: board.W, H: board.H, gates: [g] }) }));
+    }
+    return board.mouths.some(m => m.color !== b.color && b.cells.some(([cx, cy]) => m.cells.has((b.x + cx) + ',' + (b.y + cy))));
+  }
+  function along(g) { return (g.side === 'top' || g.side === 'bottom') ? 'w' : 'h'; }
+
+  // Try to add one block of `color` in a spot from which it can leave right now.
+  // `exact` forces the block to be exactly as wide as the gate (used for each color's first
+  // block, so each gate is never wider than the largest block of its color).
+  function addBlock(board, rng, pool, color, log, exact) {
+    const gate = board.gates.find(g => g.color === color);
+    if (!gate) return null;
+    const fitsGate = s => { const e = extent(s.cells)[along(gate)]; return exact ? e === gate.len : e <= gate.len; };
+    const choices = pool.filter(fitsGate);
+    if (!choices.length) return null;
+    const occ = occupancy(board);
+    for (let t = 0; t < 4; t++) {
+      const shape = pickWeighted(rng, choices);
+      const e = extent(shape.cells);
+      const spots = [];
+      for (let y = 0; y <= board.H - e.h; y++) for (let x = 0; x <= board.W - e.w; x++) {
+        if (fits(board, occ, shape.cells, x, y)) spots.push([x, y]);
+      }
+      // look through the spots in random order; once at least 16 have been checked and one
+      // works, keep the escapable one farthest from the gate
+      for (let i = spots.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [spots[i], spots[j]] = [spots[j], spots[i]]; }
+      let best = null, bestD = -1, checked = 0;
+      for (const [x, y] of spots) {
+        if (best && checked >= 16) break;
+        checked++;
+        const cand = { id: board.blocks.length, color, cells: shape.cells, x, y, gone: false };
+        // stay out of the openings of other colors' gates where possible
+        const d = gateDistance(board, cand) + rng() - (inMouth(board, cand) ? 6 : 0);
+        if (d <= bestD) continue;
+        if (!canEscape(board, cand)) continue;
+        best = cand; bestD = d;
+      }
+      if (best) {
+        board.blocks.push(best);
+        log.push(['add', best.id]);
+        return best;
+      }
+    }
+    return null;
+  }
+
+  // Random one-cell slides. mode 'build': blocks drift away from the gates. mode 'free': any
+  // slide. mode 'lock': the walk prefers positions where fewer blocks can leave right away,
+  // and the board is left at the most locked-up position it found.
+  function shuffle(board, rng, steps, log, mode) {
+    const lean = mode === 'lock';
     const live = board.blocks.filter(b => !b.gone);
-    if (!live.length) return;
+    if (!live.length || !steps) return;
     const dirs = Object.values(DIRS);
-    let fc = freeCount(board);
-    let best = live.map(b => [b.x, b.y]), bestFc = fc;
+    let fc = lean ? freeCount(board) : 0;
+    let bestLen = log.length, bestFc = fc;
     for (let s = 0; s < steps; s++) {
       const b = pick(rng, live);
       const [dx, dy] = pick(rng, dirs);
       const occ = occupancy(board, b.id);
       if (!fits(board, occ, b.cells, b.x + dx, b.y + dy)) continue;
+      if (mode === 'free') { slideBlock(board, b, dx, dy, log); continue; }
+      if (!lean) {
+        // While building, blocks drift away from the gates, so the openings stay clear for the
+        // next block to come in and the far corners fill up.
+        const before = gateClearance(board, b);
+        b.x += dx; b.y += dy;
+        const after = gateClearance(board, b);
+        b.x -= dx; b.y -= dy;
+        if (after > before || rng() < 0.3) slideBlock(board, b, dx, dy, log);
+        continue;
+      }
       b.x += dx; b.y += dy;
       const nfc = freeCount(board);
+      b.x -= dx; b.y -= dy;
       if (nfc <= fc || rng() < 0.25) {
+        slideBlock(board, b, dx, dy, log);
         fc = nfc;
-        if (fc <= bestFc) { bestFc = fc; best = live.map(v => [v.x, v.y]); }
-      } else { b.x -= dx; b.y -= dy; }
+        if (fc <= bestFc) { bestFc = fc; bestLen = log.length; }
+      }
     }
-    live.forEach((b, i) => { b.x = best[i][0]; b.y = best[i][1]; });
+    // roll back to the most locked-up position seen (undoing the logged slides past it)
+    while (lean && log.length > bestLen) {
+      const [id, dx, dy] = log.pop();
+      const b = board.blocks[id];
+      b.x -= dx; b.y -= dy;
+    }
+  }
+
+  function shapePool(level) {
+    const pool = [];
+    for (const f of FAMILIES) {
+      if (level < f.tier) continue;
+      const rots = rotations(f.base);
+      // Single squares slip through any gap, which makes packed boards easy, so they get
+      // rarer as levels climb.
+      const w = f.base.length === 1 ? f.w * Math.max(0.08, 0.4 - level * 0.008) : f.w;
+      for (const s of rots) pool.push({ cells: s, weight: w / rots.length });
+    }
+    return pool;
   }
 
   function generateCandidate(level, rng) {
     const p = levelParams(level);
     const board = { W: p.W, H: p.H, walls: new Set(), gates: makeGates(rng, p), blocks: [] };
-    const colorsWithGates = [...new Set(board.gates.map(g => g.color))];
     makeWalls(rng, board, p.wallCells);
     const pool = shapePool(level);
-    const free = p.W * p.H - board.walls.size;
-    let filled = 0, id = 0;
-    const needColor = [...colorsWithGates];
-    for (let attempt = 0, tries = Math.round(900 * free / 42); attempt < tries && filled < free * p.fill; attempt++) {
-      // favor colors that have few blocks so far, to keep the board mixed
+    const colors = board.gates.map(g => g.color);
+    const open = p.W * p.H - board.walls.size;
+    const target = Math.round(open * p.fill);
+    const log = [];
+    let filled = 0;
+    // each color's first block is exactly as wide as its gate
+    for (const c of colors) {
+      const b = addBlock(board, rng, pool, c, log, true);
+      if (!b) return null;
+      filled += b.cells.length;
+    }
+    let misses = 0;
+    for (let round = 0; round < 400 && filled < target; round++) {
+      // add to the color with the fewest blocks so far, so the board stays mixed
       const counts = {};
       for (const b of board.blocks) counts[b.color] = (counts[b.color] || 0) + 1;
-      const wts = colorsWithGates.map(c => ({ c, weight: 1 / Math.pow(1 + (counts[c] || 0), 3) }));
-      const fewest = Math.min(...colorsWithGates.map(c => counts[c] || 0));
-      const behind = colorsWithGates.filter(c => (counts[c] || 0) === fewest);
-      const color = needColor.length ? needColor[0] : rng() < 0.6 ? pick(rng, behind) : pickWeighted(rng, wts).c;
-      const myGates = board.gates.filter(g => g.color === color);
-      const shape = pickWeighted(rng, pool);
-      const e = extent(shape.cells);
-      const ok = myGates.some(g => (g.side === 'top' || g.side === 'bottom') ? e.w <= g.len : e.h <= g.len);
-      if (!ok) continue;
-      // Try several spots and keep the one farthest from this color's gates, so pieces
-      // end up scattered across the board instead of stacked beside their own exit.
-      const occ = occupancy(board);
-      let block = null, bestD = -1;
-      for (let t = 0; t < 8; t++) {
-        const x = randInt(rng, 0, p.W - e.w), y = randInt(rng, 0, p.H - e.h);
-        if (!fits(board, occ, shape.cells, x, y)) continue;
-        const cand = { id: id, color, cells: shape.cells, x, y, gone: false };
-        const d = gateDistance(board, cand);
-        if (d <= bestD) continue;
-        if (!canEscape(board, cand)) continue;
-        block = cand; bestD = d;
+      const fewest = Math.min(...colors.map(c => counts[c] || 0));
+      const first = rng() < 0.6 ? pick(rng, colors.filter(c => (counts[c] || 0) === fewest)) : pick(rng, colors);
+      // if that color has no room, try the others before giving up on this round
+      const order = [first, ...colors.filter(c => c !== first).sort((a, c) => (counts[a] || 0) - (counts[c] || 0) || rng() - 0.5)];
+      let b = null;
+      for (const color of order) { b = addBlock(board, rng, pool, color, log, false); if (b) break; }
+      if (b) {
+        filled += b.cells.length; misses = 0;
+        // a few slides after each block carry it (and its neighbors) away from the exits
+        shuffle(board, rng, 6, log, 'build');
+      } else {
+        // stuck: shuffle the board (with no drift) to open fresh gaps; give up after a while
+        if (++misses >= 40) break;
+        shuffle(board, rng, 30, log, 'free');
       }
-      if (!block) continue;
-      board.blocks.push(block);
-      id++;
-      filled += shape.cells.length;
-      if (needColor.length && needColor[0] === color) needColor.shift();
     }
+    board.filled = filled;
+    board.target = target;
+    board.log = log;
     return board;
+  }
+
+  // How far a block sits from the nearest gate of any color.
+  function gateClearance(board, b) {
+    const n = b.cells.length;
+    const cx = b.x + b.cells.reduce((a, c) => a + c[0], 0) / n;
+    const cy = b.y + b.cells.reduce((a, c) => a + c[1], 0) / n;
+    let best = Infinity;
+    for (const g of board.gates) {
+      const m = g.start + g.len / 2 - 0.5;
+      const gx = g.side === 'left' ? -1 : g.side === 'right' ? board.W : m;
+      const gy = g.side === 'top' ? -1 : g.side === 'bottom' ? board.H : m;
+      best = Math.min(best, Math.abs(cx - gx) + Math.abs(cy - gy));
+    }
+    return best;
   }
 
   // How far a block sits from the nearest gate of its color (block center to gate middle).
@@ -349,8 +443,8 @@
     return best;
   }
 
-  // A board is solvable if blocks can be taken off one at a time until none are left.
-  // Removing a block only ever frees space, so taking off any free block first never hurts.
+  // Quick check used by older code: can blocks be taken off one at a time, without sliding
+  // any other block first? (Scrambled boards usually need slides, so this often says no.)
   function solvable(board) {
     const b = Object.assign({}, board, { blocks: board.blocks.map(x => Object.assign({}, x)) });
     let left = b.blocks.length;
@@ -363,59 +457,72 @@
     return true;
   }
 
-  // Shrink each gate to the size of the largest block of its color (measured along the gate),
-  // sliding the smaller opening within the old one to a spot that keeps the level solvable.
-  // Returns false if some gate can't be shrunk that way.
-  function fitGates(board) {
-    for (const g of board.gates) {
-      const mine = board.blocks.filter(b => b.color === g.color);
-      if (!mine.length) continue;
-      const along = (g.side === 'top' || g.side === 'bottom') ? 'w' : 'h';
-      const need = Math.max(...mine.map(b => extent(b.cells)[along]));
-      if (need >= g.len) continue;
-      const orig = g.start, origLen = g.len;
-      const starts = [];
-      for (let s = orig; s <= orig + origLen - need; s++) starts.push(s);
-      const mid = orig + (origLen - need) / 2;
-      starts.sort((a, b) => Math.abs(a - mid) - Math.abs(b - mid));
-      let done = false;
-      for (const s of starts) {
-        g.start = s; g.len = need;
-        if (solvable(board)) { done = true; break; }
-      }
-      if (!done) { g.start = orig; g.len = origLen; return false; }
+  // Turn the build log into a solution in playing order: [id, dx, dy] slides and ['exit', id].
+  function solutionFromLog(log) {
+    const out = [];
+    for (let i = log.length - 1; i >= 0; i--) {
+      const s = log[i];
+      if (s[0] === 'add') out.push(['exit', s[1]]);
+      else out.push([s[0], -s[1], -s[2]]);
     }
-    return true;
+    return out;
+  }
+
+  // Play a solution on a copy of the board under the real rules. Returns true only if every
+  // slide is legal, every exit is possible when it is taken, and the board ends empty.
+  function checkSolution(board, sol) {
+    const b = Object.assign({}, board, { blocks: board.blocks.map(x => Object.assign({}, x)) });
+    for (const s of sol) {
+      if (s[0] === 'exit') {
+        const blk = b.blocks[s[1]];
+        if (!blk || blk.gone || !canEscape(b, blk)) return false;
+        blk.gone = true;
+      } else {
+        const blk = b.blocks[s[0]];
+        if (!blk || blk.gone) return false;
+        if (!fits(b, occupancy(b, blk.id), blk.cells, blk.x + s[1], blk.y + s[2])) return false;
+        blk.x += s[1]; blk.y += s[2];
+      }
+    }
+    return b.blocks.every(x => x.gone);
   }
 
   function freeCount(board) {
-    return board.blocks.filter(b => canEscape(board, b)).length;
+    return board.blocks.filter(b => !b.gone && canEscape(board, b)).length;
   }
 
   function generateLevel(level) {
     const rng = mulberry32(level * 9973 + 1234567);
     const p = levelParams(level);
-    let best = null, bestScore = -Infinity, loose = null;
-    // Keep generating until at least one candidate has every gate fitted to its blocks.
-    for (let i = 0; i < p.candidates || (!best && i < p.candidates + 40); i++) {
+    let best = null, bestScore = -Infinity;
+    for (let i = 0; i < p.candidates || (!best && i < p.candidates + 200); i++) {
       const b = generateCandidate(level, rng);
-      if (!fitGates(b)) { if (!loose) loose = b; continue; }
-      const cells = b.blocks.reduce((s, x) => s + x.cells.length, 0);
+      if (!b) continue;
       const spread = b.blocks.reduce((a, x) => a + gateDistance(b, x), 0) / Math.max(1, b.blocks.length);
-      const score = cells - 3 * freeCount(b) + 2 * spread;
+      // reaching the fill target matters most; then an even mix of colors, spread-out pieces
+      // and few free ones
+      const counts = b.gates.map(g => b.blocks.filter(x => x.color === g.color).length);
+      const uneven = Math.max(...counts) - Math.min(...counts);
+      const score = 4 * Math.min(b.filled, b.target) - 3 * uneven - 2 * freeCount(b) + spread;
       if (score > bestScore) { best = b; bestScore = score; }
     }
-    if (!best) best = loose;
+    // Shuffle only the chosen board, so the extra work happens once per level.
+    shuffle(best, rng, p.scramble, best.log, 'lock');
+    const sol = solutionFromLog(best.log);
     // put the block list in a shuffled order so ids don't reveal the solution
     const order = best.blocks.map((_, i) => i);
     for (let i = order.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; }
-    best.blocks = order.map((i, n) => Object.assign({}, best.blocks[i], { id: n }));
-    // Shuffle only the chosen board, so the extra work happens once per level.
-    scramble(best, rng, p.scramble);
-    return best;
+    const newId = [];
+    order.forEach((oldI, n) => { newId[oldI] = n; });
+    const out = {
+      W: best.W, H: best.H, walls: best.walls, gates: best.gates,
+      blocks: order.map((i, n) => Object.assign({}, best.blocks[i], { id: n })),
+    };
+    out.solution = sol.map(s => s[0] === 'exit' ? ['exit', newId[s[1]]] : [newId[s[0]], s[1], s[2]]);
+    return out;
   }
 
-  const api = { generateLevel, levelParams, occupancy, fits, exitGate, canEscape, solvable, freeCount, DIRS };
+  const api = { generateLevel, levelParams, occupancy, fits, exitGate, canEscape, solvable, checkSolution, freeCount, DIRS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.BlockGate = api;
 })(this);
